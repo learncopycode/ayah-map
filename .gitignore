@@ -1,0 +1,7 @@
+node_modules
+dist
+dev-dist
+# Downloaded by scripts/fetch-quran.mjs (npm run fetch-quran)
+public/data/
+test-results
+*.tsbuildinfo
