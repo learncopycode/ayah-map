@@ -138,6 +138,15 @@ async function phoneTests() {
   // --- sample
   await p.tap('[data-testid=start-sample]');
   await settle(p);
+  check((await state(p)).settings.mapStyle === 'building', 'new maps start in Building style');
+  // The 3D checks below use the Free 3D style; switch via Settings.
+  await p.tap('[data-testid=open-menu]');
+  await p.tap('text=Free 3D');
+  await p.tap('[data-testid=sheet-close]');
+  check(await p.isVisible('[data-testid=view-toggle]'), 'Settings switches to Free 3D style');
+  await p.tap('[data-testid=view-toggle]');
+  await settle(p);
+  check((await cam(p)).flatten === 1, 'free 3D view');
   let s = await state(p);
   const refs = s.nodes.filter((n) => n.kind === 'ayah').map((n) => n.ref).sort();
   check(refs.join() === ['96:1', '96:4', '96:5', '20:114', '2:31', '2:32', '39:9', '58:11', '35:28'].sort().join(), 'sample has the 9 Knowledge ayahs');
@@ -394,12 +403,13 @@ async function phoneTests() {
   check(faded === 1, 'focus mode on (1 hop)');
   await p.tap('[data-testid=focus]'); // 2
   await p.tap('[data-testid=focus]'); // off
-  await p.tap('[data-testid=filter]');
-  await p.tap('.pop-filter .menu-item >> nth=1');
+  await p.tap('[data-testid=open-views]');
+  await p.tap('.views-panel .chip >> text=Knowledge (ʿIlm)');
+  await p.tap('[data-testid=sheet-close]');
   await p.waitForTimeout(300);
   const visibleCount = (await screen(p)).filter((n) => n.visible).length;
   check(visibleCount < model, `topic filter hides unreachable nodes (${visibleCount}/${model} visible)`);
-  await p.tap('text=Show all');
+  await p.tap('[data-testid=filter-banner] >> text=Show all');
 
   // --- 2D view
   await p.tap('[data-testid=view-toggle]');
@@ -440,7 +450,7 @@ async function phoneTests() {
   s = await state(p);
   check(s.nodes.length === snap.nodes.length && s.edges.length === snap.edges.length, 'maps survive a reload (IndexedDB)');
   const p255 = s.nodes.find((n) => n.ref === '2:255'), q255 = snap.nodes.find((n) => n.ref === '2:255');
-  check(Math.abs(p255.x - q255.x) < 1 && Math.abs(p255.z - q255.z) < 1, 'node positions survive a reload');
+  check(Math.abs(p255.x - q255.x) < 1 && Math.abs(p255.z - q255.z) < 1, 'node positions survive a reload' + ` (${JSON.stringify([q255.x, q255.z, p255.x, p255.z])})`);
   check(s.notes['ayah:2:255'] && s.notes[`topic:${s.nodes.find((n) => n.kind === 'topic').ref}`], 'notes survive a reload');
 
   // --- export / erase / import
@@ -478,6 +488,8 @@ async function desktopTests() {
   p.on('pageerror', (e) => errors.push(e.message));
   await p.goto(URL);
   await p.click('[data-testid=start-sample]');
+  await settle(p);
+  await p.evaluate(() => window.__store.getState().setSettings({ mapStyle: 'free3d', view: '3d' }));
   await settle(p);
   const c0 = await cam(p);
   await p.mouse.move(640, 600);
@@ -519,6 +531,182 @@ async function desktopTests() {
   await ctx.close();
 }
 
+// --------------------------------------------------------------- research
+async function researchTests() {
+  console.log('\nResearch features (phone, Building style)');
+  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const p = await ctx.newPage();
+  p.setDefaultTimeout(10000);
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  await p.goto(URL);
+  await p.tap('[data-testid=start-sample]');
+  await settle(p);
+  check((await cam(p)).flatten === 0, 'floors are flat 2D in Building style');
+  const id = async (ref) => p.evaluate((r) => window.__store.getState().currentMap().nodes.find((n) => n.ref === r || window.__store.getState().topics[n.ref]?.name === r)?.id, ref);
+  const st = (fn) => p.evaluate(fn);
+
+  // --- word study + root page
+  await focus(p, '96:4');
+  await tapNode(p, '96:4');
+  await p.waitForSelector('[data-testid=ayah-words] button');
+  await p.tap('[data-testid=ayah-words] button >> nth=1');
+  check((await p.textContent('[data-testid=word-card]')).includes('taught'), 'tapping a word shows its meaning');
+  check((await p.textContent('[data-testid=word-card]')).includes('ع ل م'), 'and its root');
+  await p.tap('[data-testid=open-root]');
+  await p.waitForSelector('[data-testid=root-panel] .result');
+  check((await p.textContent('[data-testid=root-panel]')).includes('854 words'), 'root page lists every occurrence (854 words)');
+  check(await p.locator('[data-testid=root-panel] .result mark').count() > 0, 'root words are highlighted in each ayah');
+  await p.waitForFunction(() => document.querySelectorAll('[data-testid=root-panel] .chips .chip').length > 3, null, { timeout: 15000 }).catch(() => {});
+  check(await p.locator('[data-testid=root-panel] .chips .chip').count() > 3, 'root page shows the root’s forms');
+
+  // --- root search
+  await p.tap('[data-testid=sheet-close]');
+  await search(p, 'ع ل م');
+  await p.waitForSelector('[data-testid=result-count]');
+  check((await p.textContent('[data-testid=result-count]')).includes('Root ع ل م'), 'search by root letters');
+  await search(p, 'علم');
+  await p.waitForSelector('[data-testid=root-suggest]');
+  check(await p.isVisible('[data-testid=root-suggest]'), 'an Arabic word suggests searching its root');
+  await p.tap('[data-testid=sheet-close]');
+
+  // --- tafsir, quoted into notes
+  await focus(p, '96:1');
+  await tapNode(p, '96:1');
+  await p.tap('[data-testid=tafsir-toggle]');
+  try {
+    await p.waitForSelector('[data-testid=tafsir-text]', { timeout: 15000 });
+    check((await p.textContent('[data-testid=tafsir-text]')).length > 200, 'tafsir loads (Ibn Kathir)');
+    await p.tap('[data-testid=quote-tafsir]');
+    await p.waitForTimeout(300);
+    check((await st(() => window.__store.getState().notes['ayah:96:1']?.html ?? '')).includes('<blockquote>'), 'tafsir quoted into notes');
+    check((await p.innerHTML('[data-testid=note-area]')).includes('blockquote'), 'note editor shows the quote');
+  } catch { check(false, 'tafsir loads (needs api.quran.com)'); }
+
+  // --- [[links]] and Appears in
+  await p.tap('[data-testid=note-area]');
+  await p.keyboard.press('End');
+  await p.keyboard.type(' Compare [[2:31]] and [[Knowledge]].');
+  await p.waitForTimeout(900);
+  check(await p.locator('.link-chip >> text=2:31').count() === 1 && await p.locator('.link-chip >> text=Knowledge').count() === 1, 'note shows link chips');
+  await p.tap('.link-chip >> text=2:31');
+  await p.waitForTimeout(500);
+  const sel = await st(() => { const s = window.__store.getState(); return s.currentMap().nodes.find((n) => n.id === s.selection?.id)?.ref; });
+  check(sel === '2:31', 'tapping a link jumps to the ayah');
+  check((await p.textContent('[data-testid=appears-in]')).includes('Linked from notes'), '2:31 shows the note that links to it');
+
+  // --- arrow types
+  await p.tap('[data-testid=sheet-close]');
+  const e = await st(() => { const m = window.__store.getState().currentMap(); const a = m.nodes.find((n) => n.ref === '2:31').id; return m.edges.find((x) => x.from === a).id; });
+  await p.evaluate((eid) => window.__store.getState().select({ type: 'edge', id: eid }), e);
+  await p.tap('[data-testid=edge-types] >> text=contrasts');
+  check((await st(() => window.__store.getState().currentMap().edges)).find((x) => x.id === e).type === 'contrasts', 'arrow type set');
+  await p.tap('[data-testid=sheet-close]');
+  await p.waitForTimeout(200);
+  check(await p.locator('.legend-type >> text=contrasts').count() === 1, 'legend lists arrow types in use' + ` [${await p.locator('.legend').innerText().catch(() => 'no legend')}]`);
+  await p.evaluate((eid) => window.__store.getState().select({ type: 'edge', id: eid }), e);
+  await p.tap('[data-testid=sheet-close]');
+
+  // --- question with evidence, and a source
+  await focus(p, '39:9');
+  await tapNode(p, '39:9');
+  await p.tap('[data-testid=sheet-close]');
+  await p.tap('[data-testid=add-menu]');
+  await p.tap('[data-testid=add-question]');
+  await p.fill('[data-testid=prompt-input]', 'Does knowledge raise a person?');
+  await p.tap('[data-testid=prompt-ok]');
+  await p.waitForTimeout(500);
+  const qid = await id('Does knowledge raise a person?');
+  check(!!qid, 'question node added');
+  const q = await st(() => { const s = window.__store.getState(); return s.currentMap().nodes.find((n) => n.kind === 'question'); });
+  // evidence: 58:11 supports the question
+  await p.evaluate(({ qid }) => { const s = window.__store.getState(); const a = s.currentMap().nodes.find((n) => n.ref === '58:11').id; s.addEdge(a, qid, undefined, 'supports'); s.select({ type: 'node', id: qid }); }, { qid });
+  await p.waitForSelector('[data-testid=evidence]');
+  check((await p.textContent('[data-testid=evidence]')).includes('For (1)'), 'question shows supporting evidence');
+  check(q.kind === 'question', 'question kind stored');
+  await p.tap('[data-testid=sheet-close]');
+  await p.tap('[data-testid=add-menu]');
+  await p.tap('[data-testid=add-source]');
+  await p.fill('[data-testid=prompt-input]', 'Seeking knowledge hadith');
+  await p.fill('[data-testid=source-reference]', 'Sunan Ibn Majah 224');
+  await p.tap('[data-testid=prompt-ok]');
+  await p.waitForTimeout(400);
+  const src = await st(() => Object.values(window.__store.getState().topics).find((t) => t.kind === 'source'));
+  check(src?.reference === 'Sunan Ibn Majah 224', 'source added with its reference');
+  await p.tap('[data-testid=sheet-close]');
+
+  // --- views: filter by type, save, ordered layout
+  await settle(p);
+  const before = await screen(p);
+  await p.tap('[data-testid=open-views]');
+  await p.tap('[data-testid=filter-types] >> text=contrasts');
+  await p.waitForTimeout(300);
+  const edgesShown = await p.evaluate(() => window.__scene.debugEdges().length);
+  check(edgesShown === 1, `type filter shows only “contrasts” arrows (${edgesShown})`);
+  await p.fill('[data-testid=view-name]', 'Contrasts');
+  await p.tap('[data-testid=save-view]');
+  check((await st(() => window.__store.getState().settings.views)).some((v) => v.name === 'Contrasts'), 'view saved');
+  await p.tap('[data-testid=view-all]');
+  await p.tap('[data-testid=layout-revelation]');
+  await settle(p);
+  const ordered = await screen(p);
+  const x = (r) => ordered.find((n) => n.label === r).x;
+  check(x('96:1') < x('20:114') && x('20:114') < x('2:31'), 'revelation layout orders ayahs (96 → 20 → 2)');
+  await p.tap('[data-testid=layout-free]');
+  await p.waitForTimeout(800);
+  const saved = await st(() => window.__store.getState().currentMap().nodes.find((n) => n.ref === '96:1'));
+  const b96 = before.find((n) => n.label === '96:1').pos;
+  check(Math.abs(saved.x - b96.x) < 1 && Math.abs(saved.y - b96.y) < 1, 'your own arrangement is kept');
+  await p.tap('[data-testid=sheet-close]');
+
+  // --- reading view
+  await focus(p, 'Knowledge');
+  await tapNode(p, 'Knowledge');
+  await p.tap('[data-testid=btn-read]');
+  await p.waitForSelector('[data-testid=reading-panel]');
+  const items = await p.locator('.reading-item').count();
+  check(items >= 10, `reading view follows the arrows (${items} items)`);
+  check((await p.textContent('[data-testid=reading-panel]')).includes('Compare'), 'reading view includes your notes');
+  await p.tap('[data-testid=sheet-close]');
+
+  // --- nesting + Building view
+  await focus(p, '2:31');
+  await doubleTapNode(p, '2:31');
+  await p.evaluate(() => { const s = window.__store.getState(); s.addAyah('2:30'); s.addAyah('96:1'); });
+  await p.tap('.crumb >> nth=0');
+  await settle(p);
+  await p.tap('[data-testid=building-toggle]');
+  await p.waitForTimeout(1200);
+  const floors = await p.evaluate(() => window.__building.debugFloors());
+  check(floors.length === 2 && floors.some((f) => f.id === 'inner:ayah:2:31' && f.level === 1), `Building view stacks floors (${floors.length})`);
+  check(await p.evaluate(() => window.__building.debugThreads()) === 2, 'threads join 2:31 and 96:1 across floors');
+  await shot(p, 'research-building');
+  const fl = floors.find((f) => f.id === 'inner:ayah:2:31');
+  await tapAt(p, fl.x + 30, fl.y + 30);
+  await p.waitForTimeout(500);
+  check((await st(() => window.__store.getState().path)).join() === 'root,inner:ayah:2:31', 'tapping a floor steps into it');
+  check((await st(() => window.__store.getState().building)) === false, 'and leaves the Building view');
+
+  // --- coverage
+  await p.tap('[data-testid=open-menu]');
+  await p.tap('[data-testid=open-coverage]');
+  await p.waitForSelector('[data-testid=coverage-panel]');
+  const uniq = await st(() => new Set(Object.values(window.__store.getState().maps).flatMap((m) => m.nodes.filter((n) => n.kind === 'ayah').map((n) => n.ref))).size);
+  check((await p.textContent('[data-testid=coverage-panel] .stat-row')).includes(`${uniq}ayahs on maps`) && uniq === 10, `coverage counts unique ayahs on maps (${uniq})`);
+  await p.tap('.surah-grid .cell >> text=96');
+  check((await p.textContent('[data-testid=coverage-surah]')).includes('96:1'), 'coverage lists the ayahs of a surah');
+  await shot(p, 'research-coverage');
+
+  // --- export keeps types, views and new kinds
+  const exp = await st(() => window.__store.getState().exportData());
+  check(exp.settings.views.length === 1 && exp.settings.relationTypes.length >= 11, 'export includes arrow types and views');
+  check(exp.topics.some((t) => t.kind === 'question') && exp.topics.some((t) => t.kind === 'source'), 'export includes questions and sources');
+
+  check(errors.length === 0, 'no console errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 // ------------------------------------------------------------------ main
 const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort'], { cwd: root, stdio: 'pipe' });
 await new Promise((res, rej) => {
@@ -530,6 +718,7 @@ await new Promise((res, rej) => {
 const browser = await chromium.launch();
 try {
   await phoneTests();
+  await researchTests();
   await desktopTests();
 } catch (e) {
   failures++;

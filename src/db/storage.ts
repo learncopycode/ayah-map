@@ -6,6 +6,8 @@ interface AyahMapDB extends DBSchema {
   maps: { key: string; value: MapDoc };
   notes: { key: string; value: Note };
   kv: { key: string; value: unknown };
+  /** Cached tafsir text, key "<resourceId>:<ayahKey>". */
+  tafsir: { key: string; value: { html: string; at: number } };
 }
 
 let dbp: Promise<IDBPDatabase<AyahMapDB>> | null = null;
@@ -13,12 +15,15 @@ let storageOk = true;
 export const isStorageOk = () => storageOk;
 function db() {
   if (!dbp) {
-    dbp = openDB<AyahMapDB>('ayah-map', 1, {
-      upgrade(d) {
-        d.createObjectStore('topics', { keyPath: 'id' });
-        d.createObjectStore('maps', { keyPath: 'id' });
-        d.createObjectStore('notes', { keyPath: 'key' });
-        d.createObjectStore('kv');
+    dbp = openDB<AyahMapDB>('ayah-map', 2, {
+      upgrade(d, oldVersion) {
+        if (oldVersion < 1) {
+          d.createObjectStore('topics', { keyPath: 'id' });
+          d.createObjectStore('maps', { keyPath: 'id' });
+          d.createObjectStore('notes', { keyPath: 'key' });
+          d.createObjectStore('kv');
+        }
+        if (oldVersion < 2) d.createObjectStore('tafsir');
       },
     });
   }
@@ -97,4 +102,14 @@ if (typeof window !== 'undefined') {
   // Make sure nothing is lost when the tab is hidden or closed.
   document.addEventListener('visibilitychange', () => { if (document.hidden) void flush(); });
   window.addEventListener('pagehide', () => void flush());
+}
+
+export async function getCachedTafsir(key: string): Promise<string | null> {
+  if (!storageOk) return null;
+  try { return (await (await db()).get('tafsir', key))?.html ?? null; } catch { return null; }
+}
+
+export async function putCachedTafsir(key: string, html: string) {
+  if (!storageOk) return;
+  try { await (await db()).put('tafsir', { html, at: Date.now() }, key); } catch { /* cache is optional */ }
 }

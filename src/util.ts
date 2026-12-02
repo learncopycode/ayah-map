@@ -13,10 +13,10 @@ export function clone<T>(v: T): T {
 
 /** Allow only basic formatting in notes. */
 export function sanitizeNoteHtml(html: string): string {
-  if (typeof document === 'undefined') return html.replace(/<(?!\/?(b|strong|i|em|u|ul|ol|li|br|p|div)\b)[^>]*>/gi, '');
+  if (typeof document === 'undefined') return html.replace(/<(?!\/?(b|strong|i|em|u|ul|ol|li|br|p|div|blockquote)\b)[^>]*>/gi, '');
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
-  const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'BR', 'P', 'DIV']);
+  const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'UL', 'OL', 'LI', 'BR', 'P', 'DIV', 'BLOCKQUOTE']);
   const walk = (el: Element | DocumentFragment) => {
     for (const child of [...el.childNodes]) {
       if (child.nodeType === 1) {
@@ -33,7 +33,7 @@ export function sanitizeNoteHtml(html: string): string {
 
 export function htmlToText(html: string): string {
   return html
-    .replace(/<(br|\/p|\/div|\/li)[^>]*>/gi, '\n')
+    .replace(/<(br|\/p|\/div|\/li|\/blockquote)[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
     .replace(/&amp;/g, '&')

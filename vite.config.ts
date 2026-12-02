@@ -32,7 +32,16 @@ export default defineConfig({
       workbox: {
         // Quran text + translations are bundled; cache them for offline use.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,json}'],
+        // Word-by-word files (4 MB) are cached as they are used, not up front.
+        globIgnores: ['**/data/words/**'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.includes('/data/words/'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'ayah-words', expiration: { maxEntries: 120 } },
+          },
+        ],
       },
     }),
   ],

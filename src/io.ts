@@ -6,7 +6,10 @@ export function buildExport(topics: Topic[], maps: MapDoc[], notes: Note[], sett
     version: 1,
     exportedAt: new Date().toISOString(),
     topics, maps, notes,
-    settings: { lang: settings.lang, theme: settings.theme, showAllLabels: settings.showAllLabels, focusHops: settings.focusHops, view: settings.view },
+    settings: {
+      lang: settings.lang, theme: settings.theme, showAllLabels: settings.showAllLabels, focusHops: settings.focusHops, view: settings.view,
+      mapStyle: settings.mapStyle, relationTypes: settings.relationTypes, views: settings.views, tafsir: settings.tafsir,
+    },
   };
 }
 
@@ -23,7 +26,7 @@ export function parseExport(text: string): ExportFile {
   for (const m of maps) {
     if (!isObj(m) || typeof m.id !== 'string' || !Array.isArray(m.nodes) || !Array.isArray(m.edges)) throw new Error('A map in the backup is malformed.');
     for (const n of m.nodes as unknown[]) {
-      if (!isObj(n) || typeof n.id !== 'string' || (n.kind !== 'topic' && n.kind !== 'ayah') || typeof n.ref !== 'string') throw new Error('A node in the backup is malformed.');
+      if (!isObj(n) || typeof n.id !== 'string' || !['topic', 'ayah', 'question', 'source'].includes(n.kind as string) || typeof n.ref !== 'string') throw new Error('A node in the backup is malformed.');
     }
     for (const e of m.edges as unknown[]) {
       if (!isObj(e) || typeof e.from !== 'string' || typeof e.to !== 'string') throw new Error('An arrow in the backup is malformed.');

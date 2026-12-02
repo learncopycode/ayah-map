@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import type { AyahKey, Edge, ExportFile, Lang, MapDoc, MapNode, Note, Settings, Topic } from './types';
-import { entityKey, innerMapId } from './types';
+import type { AyahKey, Edge, ExportFile, Lang, MapDoc, MapNode, NamedKind, Note, RelationType, Settings, Topic, ViewFilter } from './types';
+import { DEFAULT_FILTER, DEFAULT_RELATION_TYPES, KIND_LABEL, entityKey, innerMapId } from './types';
 import { clone, htmlToText, now, sanitizeNoteHtml, uid } from './util';
 import { flush, loadAll, queueSave, replaceAll, saveSettings } from './db/storage';
 import { isValidKey, loadQuran, loadTranslation, type QuranData } from './quran/data';
@@ -9,7 +9,7 @@ import { adjacency, shortestPath } from './graph/analysis';
 import { buildExport, mergeRecords, parseExport } from './io';
 
 export type Selection = { type: 'node'; id: string } | { type: 'edge'; id: string } | null;
-export type Panel = 'none' | 'details' | 'search' | 'notes' | 'menu';
+export type Panel = 'none' | 'details' | 'search' | 'notes' | 'menu' | 'views' | 'coverage' | 'reading' | 'root';
 export type CameraCmd = { type: 'zoomIn' | 'zoomOut' | 'reset' | 'focus'; nodeId?: string; n: number };
 
 interface ConfirmReq {
@@ -20,7 +20,42 @@ interface ConfirmReq {
   resolve: (v: boolean) => void;
 }
 
-const DEFAULT_SETTINGS: Settings = { lang: 'en', theme: 'system', onboarded: false, showAllLabels: false, focusHops: 0, view: '3d' };
+export const DEFAULT_SETTINGS: Settings = {
+  lang: 'en', theme: 'system', onboarded: false, showAllLabels: false, focusHops: 0, view: '2d',
+  mapStyle: 'building',
+  relationTypes: DEFAULT_RELATION_TYPES,
+  views: [],
+  filter: DEFAULT_FILTER,
+  activeViewId: null,
+  tafsir: { en: 169, bn: 165 },
+};
+
+/** Fill in settings added in later versions. */
+function upgradeSettings(stored: Partial<Settings>): Settings {
+  const s = { ...DEFAULT_SETTINGS, ...stored };
+  s.filter = { ...DEFAULT_FILTER, ...(stored.filter ?? {}) };
+  s.tafsir = { ...DEFAULT_SETTINGS.tafsir, ...(stored.tafsir ?? {}) };
+  if (!stored.mapStyle) s.mapStyle = 'building';
+  return s;
+}
+
+/** Arrows labelled with a relation type's name become that type. */
+export function migrateEdgeTypes(maps: MapDoc[], types: RelationType[]): MapDoc[] {
+  const byName = new Map(types.map((t) => [t.name.toLowerCase(), t.id]));
+  return maps.map((m) => {
+    if (!m.edges.some((e) => !e.type && e.label && byName.has(e.label.trim().toLowerCase()))) return m;
+    return {
+      ...m,
+      edges: m.edges.map((e) => {
+        const t = !e.type && e.label ? byName.get(e.label.trim().toLowerCase()) : undefined;
+        if (!t) return e;
+        const { label: _drop, ...rest } = e;
+        void _drop;
+        return { ...rest, type: t };
+      }),
+    };
+  });
+}
 const UNDO_LIMIT = 60;
 
 export interface State {
@@ -45,7 +80,12 @@ export interface State {
   connectFrom: string | null;
   pathFrom: string | null;
   pathHighlight: { nodes: string[]; edges: string[] } | null;
-  topicFilter: string | null; // node id of a topic on the current map
+  /** Building view (map style "building") is open. */
+  building: boolean;
+  /** Root being studied in the root panel. */
+  studyRoot: string | null;
+  /** What the reading view shows. */
+  reading: { from: string } | { path: string[] } | null;
   autoRotate: boolean;
   arrangeTick: { n: number; unpinAll: boolean };
   cameraCmd: CameraCmd | null;
@@ -68,7 +108,20 @@ export interface Actions {
 
   addAyah(key: AyahKey, opts?: { linkFrom?: string | null; near?: string | null; select?: boolean }): string | null;
   addTopic(name: string, opts?: { linkFrom?: string | null }): string;
-  addEdge(from: string, to: string, label?: string): string | null;
+  addNamed(kind: NamedKind, name: string, opts?: { linkFrom?: string | null; reference?: string; url?: string; type?: string }): string;
+  updateTopic(id: string, patch: Partial<Pick<Topic, 'name' | 'reference' | 'url'>>): void;
+  addEdge(from: string, to: string, label?: string, type?: string): string | null;
+  setEdgeType(id: string, type: string | null): void;
+  reverseEdge(id: string): void;
+  setFilter(patch: Partial<ViewFilter>): void;
+  saveView(name: string): void;
+  applyView(id: string | null): void;
+  deleteView(id: string): void;
+  setRelationTypes(types: RelationType[]): void;
+  openBuilding(open: boolean): void;
+  openRoot(root: string): void;
+  openReading(r: State['reading']): void;
+  goToMap(mapId: string, nodeEntity?: string): void;
   removeNode(id: string): Promise<void>;
   removeEdge(id: string): Promise<void>;
   setEdgeLabel(id: string, label: string): void;
@@ -171,7 +224,9 @@ export const useStore = create<Store>()((set, get) => {
     connectFrom: null,
     pathFrom: null,
     pathHighlight: null,
-    topicFilter: null,
+    building: false,
+    studyRoot: null,
+    reading: null,
     autoRotate: false,
     arrangeTick: { n: 0, unpinAll: false },
     cameraCmd: null,
@@ -183,9 +238,13 @@ export const useStore = create<Store>()((set, get) => {
     async init() {
       try {
         const snap = await loadAll();
-        const settings = { ...DEFAULT_SETTINGS, ...snap.settings };
+        const settings = upgradeSettings(snap.settings);
         const maps: Record<string, MapDoc> = { root: emptyRoot() };
-        for (const m of snap.maps) if (!m.deleted) maps[m.id] = m;
+        const migrated = migrateEdgeTypes(snap.maps.filter((m) => !m.deleted), settings.relationTypes);
+        for (const m of migrated) {
+          maps[m.id] = m;
+          if (!snap.maps.includes(m)) queueSave('maps', m);
+        }
         const topics: Record<string, Topic> = {};
         for (const t of snap.topics) if (!t.deleted) topics[t.id] = t;
         const notes: Record<string, Note> = {};
@@ -226,7 +285,7 @@ export const useStore = create<Store>()((set, get) => {
         // Keep what's there; add the sample alongside it.
         mutate((m) => {
           const dx = 260;
-          for (const n of map.nodes) m.nodes.push({ ...n, x: n.x + dx, pinned: n.kind === 'topic' ? true : n.pinned });
+          for (const n of map.nodes) m.nodes.push({ ...n, x: n.x + dx, pinned: n.kind !== 'ayah' ? true : n.pinned });
           m.edges.push(...map.edges);
         }, { mapId: 'root' });
       } else {
@@ -276,33 +335,123 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     addTopic(name, opts = {}) {
+      return get().addNamed('topic', name, opts);
+    },
+
+    addNamed(kind, name, opts = {}) {
       const t = now();
-      const topic: Topic = { id: uid('t'), name: name.trim() || 'Topic', createdAt: t, updatedAt: t };
+      const topic: Topic = {
+        id: uid('t'), name: name.trim() || KIND_LABEL[kind], createdAt: t, updatedAt: t,
+        ...(kind !== 'topic' ? { kind } : {}),
+        ...(opts.reference ? { reference: opts.reference } : {}),
+        ...(opts.url ? { url: opts.url } : {}),
+      };
       set({ topics: { ...get().topics, [topic.id]: topic } });
       queueSave('topics', topic);
       const id = uid('n');
       mutate((m) => {
         const p = m.nodes.length ? placeNear(m, opts.linkFrom) : { x: 0, y: 0, z: 0 };
-        m.nodes.push({ id, kind: 'topic', ref: topic.id, ...p, pinned: false });
-        if (opts.linkFrom) m.edges.push({ id: uid('e'), from: opts.linkFrom, to: id });
+        m.nodes.push({ id, kind, ref: topic.id, ...p, pinned: false });
+        if (opts.linkFrom) m.edges.push({ id: uid('e'), from: opts.linkFrom, to: id, ...(opts.type ? { type: opts.type } : {}) });
       });
       return id;
     },
 
-    addEdge(from, to, label) {
+    updateTopic(id, patch) {
+      const t = get().topics[id];
+      if (!t) return;
+      const next: Topic = { ...t, updatedAt: now() };
+      if (patch.name !== undefined && patch.name.trim()) next.name = patch.name.trim();
+      for (const k of ['reference', 'url'] as const) {
+        if (patch[k] === undefined) continue;
+        const v = patch[k]!.trim();
+        if (v) next[k] = v; else delete next[k];
+      }
+      set({ topics: { ...get().topics, [id]: next } });
+      queueSave('topics', next);
+    },
+
+    setEdgeType(id, type) {
+      mutate((m) => {
+        const e = m.edges.find((x) => x.id === id);
+        if (!e) return;
+        if (type) e.type = type; else delete e.type;
+      });
+    },
+
+    reverseEdge(id) {
+      const m0 = get().currentMap();
+      const e0 = m0.edges.find((x) => x.id === id);
+      if (!e0) return;
+      if (m0.edges.some((x) => x.from === e0.to && x.to === e0.from)) { get().showToast('The reverse arrow already exists'); return; }
+      mutate((m) => { const e = m.edges.find((x) => x.id === id)!; [e.from, e.to] = [e.to, e.from]; });
+    },
+
+    setFilter(patch) {
+      const s = get().settings;
+      get().setSettings({ filter: { ...s.filter, ...patch }, activeViewId: null });
+    },
+
+    saveView(name) {
+      const s = get().settings;
+      const v = { id: uid('v'), name: name.trim() || 'View', filter: clone(s.filter) };
+      get().setSettings({ views: [...s.views, v], activeViewId: v.id });
+      get().showToast(`Saved view “${v.name}”`);
+    },
+
+    applyView(id) {
+      const s = get().settings;
+      if (!id) { get().setSettings({ filter: DEFAULT_FILTER, activeViewId: null }); return; }
+      const v = s.views.find((x) => x.id === id);
+      if (v) get().setSettings({ filter: { ...DEFAULT_FILTER, ...clone(v.filter) }, activeViewId: id });
+    },
+
+    deleteView(id) {
+      const s = get().settings;
+      get().setSettings({ views: s.views.filter((v) => v.id !== id), activeViewId: s.activeViewId === id ? null : s.activeViewId });
+    },
+
+    setRelationTypes(types) {
+      get().setSettings({ relationTypes: types });
+    },
+
+    openBuilding(open) {
+      set({ building: open, panel: open ? 'none' : get().panel, ...resetModes });
+    },
+
+    openRoot(root) {
+      const s = get();
+      set({ studyRoot: root, viewBack: s.panel !== 'root' && s.panel !== 'none' ? s.panel : s.viewBack, panel: 'root' });
+    },
+
+    openReading(r) {
+      set({ reading: r, panel: r ? 'reading' : 'none', panelExpanded: !!r, ...resetModes });
+    },
+
+    goToMap(mapId, nodeEntity) {
+      const s = get();
+      if (!s.maps[mapId]) return;
+      set({ path: pathToMap(mapId), building: false, selection: null, viewing: null, panel: 'none', ...resetModes });
+      if (nodeEntity) {
+        const n = get().currentMap().nodes.find((x) => entityKey(x) === nodeEntity);
+        if (n) get().select({ type: 'node', id: n.id }, { focusCamera: true });
+      }
+    },
+
+    addEdge(from, to, label, type) {
       if (from === to) return null;
       const m = get().currentMap();
       const dup = m.edges.find((e) => e.from === from && e.to === to);
       if (dup) { get().showToast('These are already connected'); return dup.id; }
       const id = uid('e');
-      mutate((m) => { m.edges.push({ id, from, to, ...(label ? { label } : {}) }); });
+      mutate((m) => { m.edges.push({ id, from, to, ...(type ? { type } : {}), ...(label ? { label } : {}) }); });
       return id;
     },
 
     async removeNode(id) {
       const n = get().nodeById(id);
       if (!n) return;
-      const label = n.kind === 'ayah' ? n.ref : get().topics[n.ref]?.name ?? 'topic';
+      const label = n.kind === 'ayah' ? n.ref : get().topics[n.ref]?.name ?? KIND_LABEL[n.kind].toLowerCase();
       const ok = await get().confirm({
         title: `Remove ${label} from this map?`,
         message: 'Its arrows on this map are removed too. Your notes and its inner map are kept.',
@@ -314,7 +463,7 @@ export const useStore = create<Store>()((set, get) => {
         m.edges = m.edges.filter((e) => e.from !== id && e.to !== id);
       });
       const s = get();
-      set({ selection: null, panel: s.panel === 'details' ? 'none' : s.panel, topicFilter: s.topicFilter === id ? null : s.topicFilter, ...resetModes });
+      set({ selection: null, panel: s.panel === 'details' ? 'none' : s.panel, ...resetModes });
       get().showToast(`Removed ${label}`, { label: 'Undo', run: () => get().doUndo() });
     },
 
@@ -482,7 +631,6 @@ export const useStore = create<Store>()((set, get) => {
         selection: centre ? { type: 'node', id: centre.id } : null,
         viewing: null,
         panel: 'none',
-        topicFilter: null,
         ...resetModes,
       });
     },
@@ -490,7 +638,7 @@ export const useStore = create<Store>()((set, get) => {
     goToDepth(i) {
       const s = get();
       if (i < 0 || i >= s.path.length) return;
-      set({ path: s.path.slice(0, i + 1), selection: null, viewing: null, panel: s.panel === 'details' ? 'none' : s.panel, topicFilter: null, ...resetModes });
+      set({ path: s.path.slice(0, i + 1), selection: null, viewing: null, panel: s.panel === 'details' ? 'none' : s.panel, ...resetModes });
     },
 
     jumpToEntity(entity) {
@@ -505,13 +653,13 @@ export const useStore = create<Store>()((set, get) => {
         const target = mapsWith[0];
         const path = pathToMap(target.id);
         const node = target.nodes.find((n) => entityKey(n) === entity)!;
-        set({ path, topicFilter: null, ...resetModes });
+        set({ path, ...resetModes });
         get().select({ type: 'node', id: node.id }, { focusCamera: true });
         return;
       }
       // 3) not on any map: view it
       if (entity.startsWith('ayah:')) get().view(entity.slice(5));
-      else get().showToast('That topic is not on any map any more');
+      else get().showToast('That is not on any map any more');
     },
 
     doUndo() {
@@ -583,6 +731,7 @@ export const useStore = create<Store>()((set, get) => {
         maps = mergeRecords(Object.values(s.maps).filter((m) => m.nodes.length || m.id !== 'root'), file.maps, (m) => m.id);
         notes = mergeRecords(Object.values(s.notes), file.notes, (n) => n.key);
       }
+      maps = migrateEdgeTypes(maps, get().settings.relationTypes);
       await flush();
       await replaceAll({ topics, maps, notes });
       const mapRec: Record<string, MapDoc> = { root: emptyRoot() };
@@ -591,21 +740,30 @@ export const useStore = create<Store>()((set, get) => {
         topics: Object.fromEntries(topics.map((t) => [t.id, t])),
         maps: mapRec,
         notes: Object.fromEntries(notes.map((n) => [n.key, n])),
-        path: ['root'], selection: null, viewing: null, panel: 'none', undo: {}, redo: {}, topicFilter: null, ...resetModes,
+        path: ['root'], selection: null, viewing: null, panel: 'none', undo: {}, redo: {}, ...resetModes,
       });
       if (mode === 'replace' && file.settings) {
         const { lang, ...rest } = file.settings;
-        get().setSettings({ ...rest, onboarded: true });
+        const up = upgradeSettings({ ...get().settings, ...rest });
+        get().setSettings({ ...up, onboarded: true });
         if (lang) await get().setLang(lang);
-      } else get().setSettings({ onboarded: true });
+      } else {
+        // merge: keep my settings, add relation types and views I don't have
+        const cur = get().settings;
+        const types = [...cur.relationTypes];
+        for (const t of file.settings?.relationTypes ?? []) if (!types.some((x) => x.id === t.id)) types.push(t);
+        const views = [...cur.views];
+        for (const v of file.settings?.views ?? []) if (!views.some((x) => x.id === v.id)) views.push(v);
+        get().setSettings({ onboarded: true, relationTypes: types, views });
+      }
       get().arrange();
     },
 
     async resetAll() {
       await flush();
       await replaceAll({ topics: [], maps: [], notes: [] });
-      set({ topics: {}, maps: { root: emptyRoot() }, notes: {}, path: ['root'], selection: null, viewing: null, panel: 'none', undo: {}, redo: {}, topicFilter: null, ...resetModes });
-      get().setSettings({ onboarded: false });
+      set({ topics: {}, maps: { root: emptyRoot() }, notes: {}, path: ['root'], selection: null, viewing: null, panel: 'none', undo: {}, redo: {}, building: false, ...resetModes });
+      get().setSettings({ ...DEFAULT_SETTINGS, lang: get().settings.lang, theme: get().settings.theme, onboarded: false });
     },
   };
 });

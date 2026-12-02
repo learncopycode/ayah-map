@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { useCurrentMap, useStore } from '../store';
 import { innerCount, useNodeLabel, useVerse } from '../hooks';
 import { neighbourKeys } from '../quran/data';
-import type { AyahKey, Edge, MapNode } from '../types';
+import type { AyahKey, Edge, MapNode, RelationType } from '../types';
+import { KIND_LABEL, entityKey } from '../types';
 import { Icon } from './Icon';
 import { NoteEditor } from './NoteEditor';
+import { AppearsIn, TafsirSection, WordStudy } from './Study';
 
-export const LABEL_SUGGESTIONS = ['explains', 'leads to', 'contrasts', 'example of', 'condition for', 'result of', 'same theme'];
+export const LABEL_SUGGESTIONS = ['begins with', 'a prayer for it', 'brings awe', 'raised in rank', 'same theme'];
 
 export function DetailsPanel() {
   const selection = useStore((s) => s.selection);
@@ -20,7 +22,7 @@ export function DetailsPanel() {
   if (selection?.type === 'node') {
     const n = map.nodes.find((x) => x.id === selection.id);
     if (!n) return null;
-    return n.kind === 'ayah' ? <AyahView ayahKey={n.ref} node={n} /> : <TopicView node={n} />;
+    return n.kind === 'ayah' ? <AyahView ayahKey={n.ref} node={n} /> : <NamedView node={n} />;
   }
   return null;
 }
@@ -45,7 +47,7 @@ function AyahView({ ayahKey, node }: { ayahKey: AyahKey; node: MapNode | null })
           <div className="surah-ar" lang="ar" dir="rtl">{v.chapter.ar}</div>
         </div>
       </header>
-      <p className="arabic big" lang="ar" dir="rtl">{v.ar}</p>
+      <WordStudy ayahKey={ayahKey} fallback={v.ar} />
       <p className={`translation ${lang === 'bn' ? 'bn' : ''}`} lang={lang}>{v.tr}</p>
 
       {node ? (
@@ -66,10 +68,14 @@ function AyahView({ ayahKey, node }: { ayahKey: AyahKey; node: MapNode | null })
       <section className="section">
         <h3>My notes</h3>
         <NoteEditor entity={`ayah:${ayahKey}`} placeholder="Write your reflections on this ayah…" />
-        <p className="hint">Notes belong to the ayah, so they appear on every map where it is.</p>
+        <p className="hint">Notes belong to the ayah, so they appear on every floor where it is.</p>
       </section>
 
+      <TafsirSection ayahKey={ayahKey} />
+
       {node && <Connections node={node} />}
+
+      <AppearsIn entity={`ayah:${ayahKey}`} />
 
       <section className="section">
         <h3>Around this ayah</h3>
@@ -103,30 +109,87 @@ function Neighbour({ k, dir, anchor, onOpen }: { k: AyahKey; dir: string; anchor
   );
 }
 
-function TopicView({ node }: { node: MapNode }) {
+function NamedView({ node }: { node: MapNode }) {
   const topic = useStore((s) => s.topics[node.ref]);
-  const rename = useStore((s) => s.renameTopic);
+  const update = useStore((s) => s.updateTopic);
   const [name, setName] = useState(topic?.name ?? '');
-  useEffect(() => setName(topic?.name ?? ''), [topic?.name, node.id]);
+  const [reference, setReference] = useState(topic?.reference ?? '');
+  const [url, setUrl] = useState(topic?.url ?? '');
+  useEffect(() => { setName(topic?.name ?? ''); setReference(topic?.reference ?? ''); setUrl(topic?.url ?? ''); }, [topic?.name, topic?.reference, topic?.url, node.id]);
+  const kind = node.kind;
+  const icon = kind === 'question' ? 'question' : kind === 'source' ? 'book' : 'topic';
+  const entity = entityKey(node);
+  const onEnter = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); (e.target as HTMLElement).blur(); } };
   return (
-    <div className="details" data-testid="topic-details">
+    <div className="details" data-testid="topic-details" data-kind={kind}>
       <header className="details-head">
-        <div className="ref-chip topic"><Icon name="topic" size={16} /></div>
+        <div className={`ref-chip ${kind}`}><Icon name={icon} size={16} /></div>
         <div className="details-title grow">
-          <label className="sr-only" htmlFor="topic-name">Topic name</label>
-          <input id="topic-name" className="input title-input" value={name} onChange={(e) => setName(e.target.value)}
-            onBlur={() => name.trim() && name !== topic?.name && rename(node.ref, name)}
-            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} maxLength={80} data-testid="topic-name" />
-          <span className="muted small">Topic · tap the name to rename</span>
+          <label className="sr-only" htmlFor="topic-name">{KIND_LABEL[kind]}</label>
+          {kind === 'question' ? (
+            <textarea id="topic-name" className="input title-input" rows={2} value={name} onChange={(e) => setName(e.target.value)}
+              onBlur={() => name.trim() && name !== topic?.name && update(node.ref, { name })} onKeyDown={onEnter} maxLength={200} data-testid="topic-name" />
+          ) : (
+            <input id="topic-name" className="input title-input" value={name} onChange={(e) => setName(e.target.value)}
+              onBlur={() => name.trim() && name !== topic?.name && update(node.ref, { name })} onKeyDown={onEnter} maxLength={120} data-testid="topic-name" />
+          )}
+          <span className="muted small">{KIND_LABEL[kind]} · tap to edit</span>
         </div>
       </header>
+      {kind === 'source' && (
+        <section className="section source-fields">
+          <label className="field-label" htmlFor="src-ref">Reference</label>
+          <input id="src-ref" className="input" value={reference} placeholder="e.g. Sahih Muslim 2699" maxLength={200}
+            onChange={(e) => setReference(e.target.value)} onBlur={() => reference !== (topic?.reference ?? '') && update(node.ref, { reference })} onKeyDown={onEnter} />
+          <label className="field-label" htmlFor="src-url">Link</label>
+          <div className="row-gap">
+            <input id="src-url" className="input" type="url" value={url} placeholder="https://…" maxLength={500}
+              onChange={(e) => setUrl(e.target.value)} onBlur={() => url !== (topic?.url ?? '') && update(node.ref, { url })} onKeyDown={onEnter} />
+            {topic?.url && /^https?:\/\//.test(topic.url) && <a className="btn small" href={topic.url} target="_blank" rel="noreferrer">Open</a>}
+          </div>
+        </section>
+      )}
+      {kind === 'question' && <Evidence node={node} />}
       <NodeActions node={node} />
       <section className="section">
         <h3>My notes</h3>
-        <NoteEditor entity={`topic:${node.ref}`} placeholder="Notes about this topic…" />
+        <NoteEditor entity={entity} placeholder={kind === 'question' ? 'Your thinking so far…' : kind === 'source' ? 'What this source says, and how it relates…' : 'Notes about this topic…'} />
       </section>
       <Connections node={node} />
+      <AppearsIn entity={entity} />
     </div>
+  );
+}
+
+/** A question's evidence: arrows typed "supports" or "challenges", either direction. */
+function Evidence({ node }: { node: MapNode }) {
+  const map = useCurrentMap();
+  const label = useNodeLabel();
+  const select = useStore((s) => s.select);
+  const other = (e: Edge) => map.nodes.find((n) => n.id === (e.from === node.id ? e.to : e.from));
+  const touching = map.edges.filter((e) => e.from === node.id || e.to === node.id);
+  const groups: [string, Edge[]][] = [
+    ['For', touching.filter((e) => e.type === 'supports')],
+    ['Against', touching.filter((e) => e.type === 'challenges')],
+  ];
+  return (
+    <section className="section evidence" data-testid="evidence">
+      <h3>Evidence</h3>
+      <div className="evidence-cols">
+        {groups.map(([title, list]) => (
+          <div key={title} className={`evidence-col ${title === 'For' ? 'for' : 'against'}`}>
+            <h4>{title} <span className="muted">({list.length})</span></h4>
+            {list.length ? (
+              <ul>
+                {list.map((e) => { const n = other(e); return n ? (
+                  <li key={e.id}><button type="button" className="chip" onClick={() => select({ type: 'node', id: n.id }, { focusCamera: true })}>{label(n)}</button></li>
+                ) : null; })}
+              </ul>
+            ) : <p className="muted small">Connect an ayah and set the arrow type to “{title === 'For' ? 'supports' : 'challenges'}”.</p>}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -150,6 +213,9 @@ function NodeActions({ node }: { node: MapNode }) {
       </button>
       <button type="button" className={`tile ${focusHops ? 'on' : ''}`} onClick={() => { s.setSettings({ focusHops: focusHops ? 0 : 1 }); s.camera('focus', node.id); }}>
         <Icon name="focus" /><span>{focusHops ? 'Unfocus' : 'Focus'}</span>
+      </button>
+      <button type="button" className="tile" onClick={() => s.openReading({ from: node.id })} data-testid="btn-read">
+        <Icon name="read" /><span>Read</span>
       </button>
       <button type="button" className="tile" onClick={() => s.startPathMode(node.id)}>
         <Icon name="route" /><span>Path to…</span>
@@ -189,20 +255,30 @@ function ConnRow({ edge, other, dir }: { edge: Edge; other: string; dir: 'in' | 
   const n = map.nodes.find((x) => x.id === other);
   const label = useNodeLabel();
   const setLabel = useStore((s) => s.setEdgeLabel);
+  const setType = useStore((s) => s.setEdgeType);
+  const types = useStore((s) => s.settings.relationTypes);
   const removeEdge = useStore((s) => s.removeEdge);
   const select = useStore((s) => s.select);
   const [v, setV] = useState(edge.label ?? '');
   useEffect(() => setV(edge.label ?? ''), [edge.label]);
   if (!n) return null;
+  const t = types.find((x) => x.id === edge.type);
   return (
     <li className="conn-row">
       <button type="button" className="conn-jump" onClick={() => select({ type: 'node', id: n.id }, { focusCamera: true })}>
         <span className="muted">{dir === 'out' ? '→' : '←'}</span>
-        <span className={n.kind === 'topic' ? 'topic-name' : 'ref'}>{label(n)}</span>
+        <span className={n.kind !== 'ayah' ? 'topic-name' : 'ref'}>{label(n)}</span>
       </button>
-      <input className="input small" placeholder="label" value={v} list="label-suggestions" aria-label={`Arrow label for ${label(n)}`}
+      <div className="conn-fields">
+        <select className="input small type-select" value={edge.type ?? ''} aria-label={`Arrow type for ${label(n)}`} style={t ? { borderColor: t.color } : undefined}
+          onChange={(e) => setType(edge.id, e.target.value || null)}>
+          <option value="">no type</option>
+          {types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+        <input className="input small" placeholder="note" value={v} list="label-suggestions" aria-label={`Arrow label for ${label(n)}`}
         onChange={(e) => setV(e.target.value)} onBlur={() => v !== (edge.label ?? '') && setLabel(edge.id, v)}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} maxLength={40} />
+      </div>
       <button type="button" className="icon-btn small" onClick={() => removeEdge(edge.id)} aria-label="Remove arrow" title="Remove arrow"><Icon name="trash" size={18} /></button>
     </li>
   );
@@ -217,6 +293,9 @@ function EdgeView({ edge }: { edge: Edge }) {
   const removeEdge = useStore((s) => s.removeEdge);
   const select = useStore((s) => s.select);
   const addEdge = useStore((s) => s.addEdge);
+  const setType = useStore((s) => s.setEdgeType);
+  const reverseEdge = useStore((s) => s.reverseEdge);
+  const types = useStore((s) => s.settings.relationTypes);
   const [v, setV] = useState(edge.label ?? '');
   useEffect(() => setV(edge.label ?? ''), [edge.id, edge.label]);
   const reverse = map.edges.find((e) => e.from === edge.to && e.to === edge.from);
@@ -236,7 +315,17 @@ function EdgeView({ edge }: { edge: Edge }) {
         </div>
       </header>
       <section className="section">
-        <label className="field-label" htmlFor="edge-label">Label</label>
+        <div className="field-label">Type</div>
+        <div className="chips" role="radiogroup" aria-label="Arrow type" data-testid="edge-types">
+          {types.map((t: RelationType) => (
+            <button type="button" key={t.id} role="radio" aria-checked={edge.type === t.id} className={`chip type-chip ${edge.type === t.id ? 'on' : ''}`}
+              style={{ '--type': t.color } as React.CSSProperties} onClick={() => setType(edge.id, edge.type === t.id ? null : t.id)}>
+              <span className={`type-swatch ${t.dash}`} /> {t.name}
+            </button>
+          ))}
+        </div>
+        <p className="hint">Manage arrow types in Settings.</p>
+        <label className="field-label" htmlFor="edge-label">Label (optional, shown with the type)</label>
         <input id="edge-label" className="input" value={v} placeholder="e.g. explains" maxLength={40} data-testid="edge-label"
           onChange={(e) => setV(e.target.value)} onBlur={() => v !== (edge.label ?? '') && setLabel(edge.id, v)}
           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
@@ -253,6 +342,9 @@ function EdgeView({ edge }: { edge: Edge }) {
             <Icon name="connect" size={18} /> Add reverse arrow
           </button>
         )}
+        <button type="button" className="btn" onClick={() => reverseEdge(edge.id)}>
+          <Icon name="rotate" size={18} /> Flip direction
+        </button>
         <button type="button" className="btn danger" onClick={() => removeEdge(edge.id)} data-testid="btn-remove-edge">
           <Icon name="trash" size={18} /> Remove arrow
         </button>

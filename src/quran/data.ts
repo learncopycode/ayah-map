@@ -8,6 +8,8 @@ export interface Chapter {
   bn: string;
   count: number;
   place: string;
+  /** Revelation order (1 = Al-'Alaq). */
+  order?: number;
 }
 
 export interface QuranData {

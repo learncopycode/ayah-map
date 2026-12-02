@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { GraphScene } from '../graph/Scene';
-import { buildSceneModel } from '../graph/model';
+import { buildSceneModel, type LegendData } from '../graph/model';
 import { useCurrentMap, useStore } from '../store';
 import { useIsDesktop, useReducedMotion } from '../hooks';
 
-export function MapView({ onLegend }: { onLegend: (l: { id: string; name: string; color: string }[]) => void }) {
+export function MapView({ onLegend }: { onLegend: (l: LegendData) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<GraphScene | null>(null);
   const map = useCurrentMap();
@@ -15,8 +15,10 @@ export function MapView({ onLegend }: { onLegend: (l: { id: string; name: string
   const selection = useStore((s) => s.selection);
   const focusHops = useStore((s) => s.settings.focusHops);
   const showAllLabels = useStore((s) => s.settings.showAllLabels);
-  const view = useStore((s) => s.settings.view);
-  const topicFilter = useStore((s) => s.topicFilter);
+  const mapStyle = useStore((s) => s.settings.mapStyle);
+  const view = useStore((s) => (s.settings.mapStyle === 'building' ? '2d' : s.settings.view));
+  const filter = useStore((s) => s.settings.filter);
+  const relationTypes = useStore((s) => s.settings.relationTypes);
   const pathHighlight = useStore((s) => s.pathHighlight);
   const connectFrom = useStore((s) => s.connectFrom);
   const arrangeTick = useStore((s) => s.arrangeTick);
@@ -69,8 +71,8 @@ export function MapView({ onLegend }: { onLegend: (l: { id: string; name: string
   }, []);
 
   const model = useMemo(
-    () => buildSceneModel({ map, maps, topics, notes, quran, selection, focusHops, topicFilter, showAllLabels, pathHighlight, connectFrom, view, reducedMotion }),
-    [map, maps, topics, notes, quran, selection, focusHops, topicFilter, showAllLabels, pathHighlight, connectFrom, view, reducedMotion],
+    () => buildSceneModel({ map, maps, topics, notes, quran, selection, focusHops, filter, relationTypes, showAllLabels, pathHighlight, connectFrom, view, reducedMotion }),
+    [map, maps, topics, notes, quran, selection, focusHops, filter, relationTypes, showAllLabels, pathHighlight, connectFrom, view, reducedMotion],
   );
 
   useEffect(() => {
@@ -102,7 +104,7 @@ export function MapView({ onLegend }: { onLegend: (l: { id: string; name: string
     }
   }, [cameraCmd]);
 
-  useEffect(() => { scene.current?.setAutoRotate(autoRotate); }, [autoRotate]);
+  useEffect(() => { scene.current?.setAutoRotate(autoRotate && mapStyle === 'free3d'); }, [autoRotate, mapStyle]);
 
   return <div ref={host} className="map-canvas" data-testid="map-canvas" />;
 }

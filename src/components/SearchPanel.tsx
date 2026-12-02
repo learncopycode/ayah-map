@@ -5,9 +5,11 @@ import { getVerse } from '../quran/data';
 import { useNodeLabel } from '../hooks';
 import type { AyahKey } from '../types';
 import { Icon } from './Icon';
+import { findRoot, loadAyahWords, loadRoots, looksLikeRootQuery, rootOccurrences, spacedRoot, type Word } from '../quran/words';
+import { hasArabic } from '../quran/arabic';
 
 const PAGE = 25;
-const EXAMPLES = ['knowledge', '2:255', '2:255-257', 'Baqarah', 'رب زدني علما', 'mercy forgive'];
+const EXAMPLES = ['knowledge', '2:255', '2:255-257', 'Baqarah', 'رب زدني علما', 'ع ل م', 'mercy forgive'];
 
 export function SearchPanel() {
   const [q, setQ] = useState(() => sessionStorageGet('ayahmap.search') ?? '');
@@ -23,7 +25,19 @@ export function SearchPanel() {
   useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => { setLimit(PAGE); sessionStorageSet('ayahmap.search', q); }, [q]);
 
-  const result = useMemo(() => (quran ? search(quran, dq, lang) : null), [quran, dq, lang]);
+  const [roots, setRoots] = useState<Record<string, string> | null>(null);
+  const wantsRoot = looksLikeRootQuery(dq);
+  // Root data loads on demand: for root queries, and to suggest a root for short Arabic words.
+  useEffect(() => {
+    if (!roots && (wantsRoot || (hasArabic(dq) && dq.trim().length <= 8))) loadRoots().then(setRoots).catch(() => {});
+  }, [dq, wantsRoot, roots]);
+  const root = roots && (wantsRoot || (hasArabic(dq) && !/\s/.test(dq.trim()))) ? findRoot(roots, dq) : null;
+  const rootOcc = useMemo(() => (roots && root ? rootOccurrences(roots, root) : []), [roots, root]);
+  const textResult = useMemo(() => (quran && !wantsRoot ? search(quran, dq, lang) : null), [quran, dq, lang, wantsRoot]);
+  const result = wantsRoot
+    ? (dq.trim() ? { kind: 'root' as const, keys: rootOcc.map((o) => o.key), terms: [] as string[], note: root ? `Root ${spacedRoot(root)} · ${rootOcc.reduce((a, o) => a + o.words.length, 0)} words in ${rootOcc.length} ayahs` : undefined, error: roots && !root ? 'No root with these letters' : undefined } : null)
+    : textResult;
+  const rootWords = useMemo(() => new Map(rootOcc.map((o) => [o.key, o.words])), [rootOcc]);
   const onMap = useMemo(() => new Set(map.nodes.filter((n) => n.kind === 'ayah').map((n) => n.ref)), [map]);
   const selNode = selection?.type === 'node' ? map.nodes.find((n) => n.id === selection.id) : undefined;
 
@@ -40,6 +54,16 @@ export function SearchPanel() {
         <p className="link-from">Linking from <strong className={selNode.kind === 'topic' ? 'topic-name' : 'ref'}>{label(selNode)}</strong> — use “Add &amp; link”.</p>
       )}
 
+      {root && !wantsRoot && (
+        <button type="button" className="root-suggest" onClick={() => setQ('root:' + root)} data-testid="root-suggest">
+          <Icon name="root" size={18} /> Search the root <span lang="ar" dir="rtl" className="ar-inline">{spacedRoot(root)}</span> instead ({rootOcc.length} ayahs)
+        </button>
+      )}
+      {wantsRoot && root && (
+        <button type="button" className="root-suggest" onClick={() => useStore.getState().openRoot(root)}>
+          <Icon name="root" size={18} /> Open the root page for <span lang="ar" dir="rtl" className="ar-inline">{spacedRoot(root)}</span>
+        </button>
+      )}
       {!result || result.kind === 'empty' ? (
         <div className="search-help">
           <p className="muted">Search the {lang === 'bn' ? 'Bengali' : 'English'} translation (all words must match), Arabic text (diacritics ignored), or a reference.</p>
@@ -55,7 +79,7 @@ export function SearchPanel() {
           </p>
           <ul className="results">
             {result.keys.slice(0, limit).map((k) => (
-              <ResultCard key={k} k={k} terms={result.terms} onMap={onMap.has(k)} linkFrom={selNode?.id ?? null} linkFromLabel={selNode ? label(selNode) : ''} />
+              <ResultCard key={k} k={k} terms={result.terms} onMap={onMap.has(k)} linkFrom={selNode?.id ?? null} linkFromLabel={selNode ? label(selNode) : ''} rootWords={rootWords.get(k)} />
             ))}
           </ul>
           {result.keys.length > limit && (
@@ -67,7 +91,7 @@ export function SearchPanel() {
   );
 }
 
-const ResultCard = memo(function ResultCard({ k, terms, onMap, linkFrom, linkFromLabel }: { k: AyahKey; terms: string[]; onMap: boolean; linkFrom: string | null; linkFromLabel: string }) {
+export const ResultCard = memo(function ResultCard({ k, terms, onMap, linkFrom, linkFromLabel, rootWords }: { k: AyahKey; terms: string[]; onMap: boolean; linkFrom: string | null; linkFromLabel: string; rootWords?: number[] }) {
   const quran = useStore((s) => s.quran)!;
   const lang = useStore((s) => s.settings.lang);
   const addAyah = useStore((s) => s.addAyah);
@@ -82,7 +106,7 @@ const ResultCard = memo(function ResultCard({ k, terms, onMap, linkFrom, linkFro
         <span className="surah-ar small" lang="ar" dir="rtl">{v.chapter.ar}</span>
         {onMap && <span className="tag" data-testid="on-map">✓ on map</span>}
       </div>
-      <p className="arabic" lang="ar" dir="rtl">{v.ar}</p>
+      {rootWords ? <MarkedArabic ayahKey={k} fallback={v.ar} positions={rootWords} /> : <p className="arabic" lang="ar" dir="rtl">{v.ar}</p>}
       <p className={`translation ${lang === 'bn' ? 'bn' : ''}`} lang={lang}>
         {segs.map((s, i) => (s.hit ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
       </p>
@@ -107,4 +131,22 @@ function sessionStorageGet(k: string) {
 }
 function sessionStorageSet(k: string, v: string) {
   try { sessionStorage.setItem(k, v); } catch { /* ignore */ }
+}
+
+/** Arabic text with the given word positions (1-based) highlighted. */
+export function MarkedArabic({ ayahKey, fallback, positions }: { ayahKey: string; fallback: string; positions: number[] }) {
+  const [words, setWords] = useState<Word[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadAyahWords(ayahKey).then((w) => live && setWords(w)).catch(() => {});
+    return () => { live = false; };
+  }, [ayahKey]);
+  if (!words?.length) return <p className="arabic" lang="ar" dir="rtl">{fallback}</p>;
+  return (
+    <p className="arabic" lang="ar" dir="rtl">
+      {words.map((w, i) => (
+        <span key={i}>{positions.includes(i + 1) ? <mark title={w[1]}>{w[0]}</mark> : w[0]}{i < words.length - 1 ? ' ' : ''}</span>
+      ))}
+    </p>
+  );
 }

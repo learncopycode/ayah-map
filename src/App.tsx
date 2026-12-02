@@ -6,6 +6,12 @@ import { DetailsPanel, LabelSuggestions } from './components/DetailsPanel';
 import { SearchPanel } from './components/SearchPanel';
 import { NotesPanel } from './components/NotesPanel';
 import { MenuPanel } from './components/MenuPanel';
+import { BuildingView } from './components/BuildingView';
+import { ViewsPanel } from './components/ViewsPanel';
+import { CoveragePanel } from './components/CoveragePanel';
+import { ReadingPanel } from './components/ReadingPanel';
+import { RootPanel } from './components/RootPanel';
+import type { LegendData } from './graph/model';
 import { ConfirmDialog, Sheet, Toast } from './components/ui';
 import { Icon } from './components/Icon';
 
@@ -17,7 +23,8 @@ export default function App() {
   const panel = useStore((s) => s.panel);
   const expanded = useStore((s) => s.panelExpanded);
   const closePanel = useStore((s) => s.closePanel);
-  const [legend, setLegend] = useState<{ id: string; name: string; color: string }[]>([]);
+  const building = useStore((s) => s.building);
+  const [legend, setLegend] = useState<LegendData>({ topics: [], types: [], topicsMissing: false });
   const onLegend = useCallback((l: typeof legend) => setLegend((prev) => (JSON.stringify(prev) === JSON.stringify(l) ? prev : l)), []);
 
   useEffect(() => { void useStore.getState().init(); }, []);
@@ -74,17 +81,17 @@ export default function App() {
     );
   }
 
-  const panelLabel = { details: 'Details', search: 'Search', notes: 'My Notes', menu: 'Settings', none: '' }[panel];
+  const panelLabel = { details: 'Details', search: 'Search', notes: 'My Notes', menu: 'Settings', views: 'Views', coverage: 'Coverage', reading: 'Reading view', root: 'Root', none: '' }[panel];
 
   return (
     <div className={`app ${panel !== 'none' ? 'has-panel' : ''}`}>
-      <MapView onLegend={onLegend} />
+      {building ? <BuildingView /> : <MapView onLegend={onLegend} />}
       <TopBar />
-      <Legend items={legend} />
+      <Legend data={legend} />
       <ModeBanner />
       <EmptyHint />
       <ViewControls />
-      <BottomBar />
+      {!building && <BottomBar />}
       {panel !== 'none' && (
         <Sheet label={panelLabel} onClose={closePanel} expanded={expanded} onToggleExpand={() => useStore.setState({ panelExpanded: !expanded })}>
           <BackToSearch />
@@ -92,6 +99,10 @@ export default function App() {
           {panel === 'search' && <SearchPanel />}
           {panel === 'notes' && <NotesPanel />}
           {panel === 'menu' && <MenuPanel />}
+          {panel === 'views' && <ViewsPanel />}
+          {panel === 'coverage' && <CoveragePanel />}
+          {panel === 'reading' && <ReadingPanel />}
+          {panel === 'root' && <RootPanel />}
         </Sheet>
       )}
       {!onboarded && <Welcome />}
@@ -109,7 +120,7 @@ function BackToSearch() {
   if (!viewing || !back || back === 'none' || panel !== 'details') return null;
   return (
     <button type="button" className="back-link" onClick={() => useStore.getState().closePanel()}>
-      <Icon name="chevronL" size={18} /> Back to {back === 'search' ? 'search' : back === 'notes' ? 'notes' : 'menu'}
+      <Icon name="chevronL" size={18} /> Back to {back === 'root' ? 'root' : back === 'coverage' ? 'coverage' : back === 'reading' ? 'reading view' : back}
     </button>
   );
 }

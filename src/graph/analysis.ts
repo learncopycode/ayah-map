@@ -130,6 +130,7 @@ export function shortestPath(adj: Adjacency, a: string, b: string): { nodes: str
 // Soft, distinguishable colours for ayah clusters (readable on a night sky).
 export const CLUSTER_COLORS = ['#7dd3c0', '#9db8ff', '#f4a6c6', '#b5e48c', '#c8a2ff', '#ffb38a', '#88d4f2', '#f7d6a0', '#a0e3b5', '#e8a0a0'];
 export const TOPIC_COLOR = '#e9c46a';
+export const KIND_COLOR = { topic: TOPIC_COLOR, question: '#ff9f80', source: '#9fb4d9' } as const;
 export const UNLINKED_COLOR = '#aab3c5';
 
 export function clusterColors(nodes: MapNode[]): Map<string, string> {

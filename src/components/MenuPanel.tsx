@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { Icon } from './Icon';
-import type { Lang, Settings } from '../types';
+import type { Lang, RelationType, Settings } from '../types';
 
 interface BIPEvent extends Event { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }
 let deferredInstall: BIPEvent | null = null;
@@ -97,6 +97,14 @@ export function MenuPanel() {
         {seg('theme', [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}
       </section>
       <section className="section">
+        <h3>Map style</h3>
+        {seg('mapStyle', [['building', 'Building'], ['free3d', 'Free 3D']], (v) => { setSettings({ mapStyle: v }); useStore.getState().openBuilding(false); })}
+        <p className="hint">{settings.mapStyle === 'building'
+          ? 'Each floor is a flat map. The Building button shows all floors stacked in 3D, with gold threads where an ayah is on several floors.'
+          : 'Each floor is a free 3D space you can rotate, with a flat 2D toggle.'}</p>
+      </section>
+
+      <section className="section">
         <h3>Map</h3>
         <label className="switch-row">
           <span>Show all arrow labels</span>
@@ -104,9 +112,14 @@ export function MenuPanel() {
         </label>
         <div className="field-label">Focus mode</div>
         {seg('focusHops', [[0, 'Off'], [1, '1 hop'], [2, '2 hops']])}
-        <div className="field-label">View</div>
-        {seg('view', [['3d', '3D'], ['2d', 'Flat 2D']])}
+        {settings.mapStyle === 'free3d' && <><div className="field-label">View</div>{seg('view', [['3d', '3D'], ['2d', 'Flat 2D']])}</>}
+        <div className="action-row">
+          <button type="button" className="btn" onClick={() => useStore.getState().openPanel('coverage')} data-testid="open-coverage"><Icon name="grid" size={18} /> Coverage overview</button>
+          <button type="button" className="btn" onClick={() => useStore.getState().openPanel('views')}><Icon name="filter" size={18} /> Views</button>
+        </div>
       </section>
+
+      <RelationTypesEditor />
 
       <section className="section">
         <h3>Backup</h3>
@@ -164,7 +177,13 @@ function About() {
         <li>Arabic text (Uthmani script) and translations are from <a href="https://quran.com" target="_blank" rel="noreferrer">Quran.com</a>, via the <a href="https://api-docs.quran.com" target="_blank" rel="noreferrer">Quran.com API (v4)</a> by the Quran Foundation. They are bundled with the app so it works offline.</li>
         <li>English: <em>Saheeh International</em> (Umm Muhammad / Dar Abul-Qasim).</li>
         <li>Bengali: <em>Taisirul Quran</em> (Tawheed Publication).</li>
-        <li>Translations remain the work and copyright of their translators and publishers. They are included here for personal study, not for redistribution.</li>
+        <li>Word-by-word English meanings and tafsir are from Quran.com. Tafsir is loaded when you open it and then kept on this device.</li>
+        <li>Translations and tafsir remain the work and copyright of their translators and publishers. They are included here for personal study, not for redistribution.</li>
+      </ul>
+      <h4>Roots and word forms</h4>
+      <ul>
+        <li>Roots and lemmas come from the <a href="https://corpus.quran.com" target="_blank" rel="noreferrer">Quranic Arabic Corpus</a> (morphology v0.4, Kais Dukes, University of Leeds), via the Arabic-script edition with corrections by <a href="https://github.com/mustafa0x/quran-morphology" target="_blank" rel="noreferrer">mustafa0x/quran-morphology</a>. Licensed under the GNU General Public License.</li>
+        <li>Because of this, Ayah Map's own code is released under the GNU GPL v3 too.</li>
       </ul>
       <h4>Fonts and code</h4>
       <ul>
@@ -173,6 +192,55 @@ function About() {
       </ul>
       <h4>Your data</h4>
       <p>Your maps and notes are stored only on this device (IndexedDB). Nothing is sent anywhere.</p>
+    </section>
+  );
+}
+
+const DASHES = ['solid', 'dashed', 'dotted'] as const;
+
+/** Add, rename, recolour or delete arrow types. */
+function RelationTypesEditor() {
+  const types = useStore((s) => s.settings.relationTypes);
+  const setTypes = useStore((s) => s.setRelationTypes);
+  const maps = useStore((s) => s.maps);
+  const confirm = useStore((s) => s.confirm);
+  const [name, setName] = useState('');
+  const used = (id: string) => Object.values(maps).reduce((a, m) => a + m.edges.filter((e) => e.type === id).length, 0);
+  const update = (id: string, patch: Partial<RelationType>) => setTypes(types.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  return (
+    <section className="section" data-testid="relation-types">
+      <h3>Arrow types</h3>
+      <ul className="type-list">
+        {types.map((t) => (
+          <li key={t.id} className="type-row">
+            <input type="color" value={t.color} onChange={(e) => update(t.id, { color: e.target.value })} aria-label={`Colour of ${t.name}`} />
+            <input className="input small" value={t.name} maxLength={30} aria-label="Type name"
+              onChange={(e) => update(t.id, { name: e.target.value })} onBlur={(e) => { if (!e.target.value.trim()) update(t.id, { name: t.id }); }} />
+            <select className="input small" value={t.dash} onChange={(e) => update(t.id, { dash: e.target.value as RelationType['dash'] })} aria-label={`Line style of ${t.name}`}>
+              {DASHES.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+            <button type="button" className="icon-btn small" aria-label={`Delete ${t.name}`} title="Delete type" onClick={async () => {
+              const n = used(t.id);
+              if (await confirm({ title: `Delete the arrow type “${t.name}”?`, message: n ? `${n} arrow${n > 1 ? 's' : ''} use it. They keep their connection but lose the type.` : undefined, ok: 'Delete', danger: true })) {
+                setTypes(types.filter((x) => x.id !== t.id));
+              }
+            }}><Icon name="trash" size={18} /></button>
+          </li>
+        ))}
+      </ul>
+      <form className="row-gap" onSubmit={(e) => {
+        e.preventDefault();
+        const n = name.trim();
+        if (!n) return;
+        const id = n.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'type';
+        const unique = types.some((t) => t.id === id) ? `${id}-${Date.now().toString(36)}` : id;
+        const palette = ['#7dd3c0', '#9db8ff', '#f4a6c6', '#ffb38a', '#b5e48c', '#c8a2ff', '#f7d6a0'];
+        setTypes([...types, { id: unique, name: n, color: palette[types.length % palette.length], dash: 'solid' }]);
+        setName('');
+      }}>
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="New type, e.g. abrogates" maxLength={30} aria-label="New arrow type" />
+        <button type="submit" className="btn" disabled={!name.trim()}>Add</button>
+      </form>
     </section>
   );
 }

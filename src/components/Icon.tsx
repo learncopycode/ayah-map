@@ -44,6 +44,16 @@ const P: Record<string, string> = {
   home: 'M3 11l9-8 9 8M5 10v10h14V10',
   sample: 'M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7L12 2Z',
   check: 'M5 12l5 5 9-10',
+  layers: 'M12 2 2 7l10 5 10-5-10-5ZM2 17l10 5 10-5M2 12l10 5 10-5',
+  question: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+  book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5v14ZM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
+  read: 'M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2V4ZM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7V4Z',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7',
+  quote: 'M3 21c3 0 7-1 7-8V5H3v7h4c0 4-2 5-4 5v4ZM14 21c3 0 7-1 7-8V5h-7v7h4c0 4-2 5-4 5v4Z',
+  root: 'M12 22V12M12 12C12 7 8 4 4 4c0 4 3 8 8 8ZM12 12c0-5 4-8 8-8 0 4-3 8-8 8Z',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  print: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
 };
 
 export function Icon({ name, size = 22, className }: { name: keyof typeof P | string; size?: number; className?: string }) {

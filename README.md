@@ -59,6 +59,35 @@ pinch), and also works on desktop. Nothing is generated for you unless you ask.
   - **Export / Import** a JSON backup. Import can *merge* (newest wins) or *replace all*.
 - **Installable PWA**: light/dark panels, 44px touch targets, keyboard shortcuts on desktop, and reduced-motion support.
 
+## Research features
+
+- **Two map styles** (Settings → Map style):
+  - **Building** (default): every map is a flat 2D *floor*. Home is the ground floor, and a node's inner map is the floor above it. The **Building** button shows every floor stacked in 3D, with **gold threads** joining the same ayah or topic across floors. Tap a floor or a node to step into it.
+  - **Free 3D**: every floor is a 3D space you can rotate, with a flat 2D toggle.
+- **Word study:** tap any word of an ayah to see its English meaning, lemma and **root**. From a root you can open every ayah that uses it, with the root's words highlighted and broken down by form (e.g. ع ل م: 854 words in 728 ayahs).
+- **Root search:**
+  - Type root letters with spaces (`ع ل م`) or `root:علم`.
+  - A single Arabic word also offers its root as a suggestion.
+- **Tafsir** in the ayah panel:
+  - English: Ibn Kathir (abridged), Ma'arif al-Qur'an, Tazkirul Quran.
+  - Bengali: Ahsanul Bayaan, Abu Bakr Zakaria, Fathul Majid, Ibn Kathir.
+  - Loaded from Quran.com the first time you open it, then kept on the device.
+  - **Quote into notes** adds your selection with its source.
+- **Arrow types:** explains, leads to, example of, contrasts, condition for, result of, same root, same story, supports, challenges and cites. Each has its own colour and line style, and you can edit the list in Settings. A free-text label can still be added next to the type.
+- **Views:**
+  - Filter by topics, arrow types, Meccan/Medinan, a range of revelation order, or "only nodes with notes".
+  - Save any combination as a named view.
+  - Ordered layouts (surah order or revelation order) line ayahs up left to right without changing your own arrangement.
+- **Links:**
+  - Write `[[2:255]]` or `[[Topic name]]` in any note to create a link.
+  - Each ayah and topic shows **Appears in**: every floor that has it, and every note that links to it.
+- **Reading view:** turns a branch (from any node) or a highlighted path into an ordered study of ayah, your note, then the next ayah. Copy it as Markdown, download a `.md` file, or print/save it as a PDF.
+- **Question and Source nodes:**
+  - A question gathers evidence **for** and **against** (arrows typed "supports" and "challenges").
+  - A source holds a citation and an optional link.
+- **Coverage:** a grid of the 114 surahs (in mushaf or revelation order), shaded by how much of each is on your maps, plus counts and Meccan/Medinan totals.
+
+
 ## Run it
 
 Requires Node 18+.
@@ -68,9 +97,10 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-The first `dev` or `build` downloads the Quran data from `api.quran.com` into
-`public/data/` (about 4.5 MB). It only does this once. Run
-`npm run fetch-quran` to download it again.
+The first `dev` or `build` downloads the data into `public/data/` (about 9 MB). It only does this once. Run `npm run fetch-quran` to download it again.
+
+- Arabic text, translations, chapter info and word-by-word meanings come from `api.quran.com`.
+- Roots and lemmas come from the Quranic Arabic Corpus morphology.
 
 To use different translations, change the resource ids in
 `scripts/fetch-quran.mjs` (`TRANSLATIONS`). The list of available ids is at
@@ -81,7 +111,7 @@ To use different translations, change the resource ids in
 ```bash
 npm test             # unit tests: search, Arabic normalisation, graph logic, import/export
 npm run build
-npm run e2e          # browser test (Playwright + Chromium): 73 checks on a touch phone and a desktop
+npm run e2e          # browser test (Playwright + Chromium): 111 checks on a touch phone and a desktop (needs network for the tafsir check)
 ```
 
 The end-to-end test drives the real app with touch events (tap, double-tap,
@@ -132,13 +162,14 @@ Then, on your phone:
 ## Data model (ready for sync)
 
 ```ts
-Topic   { id, name, createdAt, updatedAt, deleted? }
-MapDoc  { id, owner, nodes[], edges[], updatedAt, deleted? }
-          // id: "root" | "inner:ayah:2:255" | "inner:topic:<topicId>"
-MapNode { id, kind: 'topic'|'ayah', ref, x, y, z, pinned, collapsed? }
-          // ref: "2:255" or a topic id
-Edge    { id, from, to, label? }
-Note    { key: "ayah:2:255" | "topic:<id>", html, text, updatedAt, deleted? }
+Topic   { id, name, kind?: 'topic'|'question'|'source', reference?, url?, createdAt, updatedAt, deleted? }
+MapDoc  { id, owner, nodes[], edges[], updatedAt, deleted? }      // a floor
+          // id: "root" | "inner:ayah:2:255" | "inner:topic:<id>" | "inner:question:<id>" …
+MapNode { id, kind: 'ayah'|'topic'|'question'|'source', ref, x, y, z, pinned, collapsed? }
+          // ref: "2:255" or a Topic id
+Edge    { id, from, to, type?, label? }                           // type: a RelationType id
+Note    { key: "ayah:2:255" | "topic:<id>" | …, html, text, updatedAt, deleted? }
+Settings: mapStyle, relationTypes[], views[] (saved filters), filter, tafsir choice, …
 ```
 
 - Every record has a stable id, an `updatedAt` time and a `deleted` tombstone.
@@ -152,7 +183,11 @@ Note    { key: "ayah:2:255" | "topic:<id>", html, text, updatedAt, deleted? }
 ```
 scripts/fetch-quran.mjs   downloads + cleans Quran.com data into public/data/
 src/quran/                data access, Arabic normalisation, search
-src/graph/Scene.ts        three.js scene, force layout, touch/mouse input
+src/graph/Scene.ts        three.js scene for a floor, force layout, touch/mouse input
+src/graph/BuildingScene.ts three.js Building view (stacked floors, threads)
+src/quran/words.ts        word-by-word data and roots
+src/quran/tafsir.ts       tafsir list, fetch + device cache
+src/links.ts              [[links]], backlinks, "appears in"
 src/graph/analysis.ts     reachability, topic colours, focus, collapse, paths
 src/graph/model.ts        app state → what the scene draws
 src/store.ts              state, undo/redo, nesting, notes (zustand)
@@ -171,5 +206,11 @@ tests/e2e.mjs             browser test
   - The translations are the work and copyright of their translators and
     publishers. They are used here for personal study. Check the publishers'
     terms before redistributing them.
+- **Roots and lemmas:** [Quranic Arabic Corpus](https://corpus.quran.com) morphology v0.4 (Kais Dukes, University of Leeds), Arabic-script edition with corrections from [mustafa0x/quran-morphology](https://github.com/mustafa0x/quran-morphology). Licensed under the GNU GPL.
+- **Tafsir and word-by-word meanings:** Quran.com. Tafsir is fetched on demand and cached on the device.
 - **Fonts:** Amiri (Khaled Hosny) and Noto Sans Bengali, both SIL Open Font License 1.1.
 - **Libraries:** React, three.js, d3-force-3d, zustand, idb, Vite and vite-plugin-pwa.
+
+## Licence
+
+Ayah Map's code is released under the **GNU General Public License v3 or later** (see `LICENSE`). This is because it bundles data from the Quranic Arabic Corpus, which is GPL-licensed. The Quran translations and tafsir remain the property of their publishers, as noted above.

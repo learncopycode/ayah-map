@@ -35,7 +35,7 @@ export function useVerse(key: AyahKey | null | undefined): Verse | null {
 /** Display name for a node: "2:255" or the topic name. */
 export function useNodeLabel() {
   const topics = useStore((s) => s.topics);
-  return (n: Pick<MapNode, 'kind' | 'ref'>) => (n.kind === 'topic' ? topics[n.ref]?.name ?? 'Topic' : n.ref);
+  return (n: Pick<MapNode, 'kind' | 'ref'>) => (n.kind !== 'ayah' ? topics[n.ref]?.name ?? 'Topic' : n.ref);
 }
 
 export function innerCount(maps: Record<string, { nodes: unknown[] }>, n: Pick<MapNode, 'kind' | 'ref'>) {

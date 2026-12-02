@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { Icon } from './Icon';
 import { timeAgo } from '../util';
+import { parseLinks } from '../links';
 
 /** Rich-ish note editor (bold, italic, lists) that autosaves. */
 export function NoteEditor({ entity, placeholder }: { entity: string; placeholder: string }) {
@@ -26,6 +27,14 @@ export function NoteEditor({ entity, placeholder }: { entity: string; placeholde
       }
     };
   }, [entity, setNote]);
+
+  // Show changes made elsewhere (e.g. a tafsir quote) unless you're typing.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || timer.current || document.activeElement === el) return;
+    const html = note?.html ?? '';
+    if (el.innerHTML !== html) { el.innerHTML = html; setEmpty(!note?.text); }
+  }, [note?.html, note?.text]);
 
   const save = () => {
     if (!ref.current) return;
@@ -75,6 +84,23 @@ export function NoteEditor({ entity, placeholder }: { entity: string; placeholde
         }}
         suppressContentEditableWarning
       />
+      <NoteLinks text={note?.text ?? ''} />
+    </div>
+  );
+}
+
+function NoteLinks({ text }: { text: string }) {
+  const topics = useStore((s) => s.topics);
+  const jump = useStore((s) => s.jumpToEntity);
+  const links = text.includes('[[') ? parseLinks(text, topics) : [];
+  return (
+    <div className="note-links">
+      {links.length ? links.map((l) => (
+        <button type="button" key={l.text} className={`chip link-chip ${l.entity ? '' : 'broken'}`} disabled={!l.entity}
+          onClick={() => l.entity && jump(l.entity)} title={l.entity ? 'Go to ' + l.text : 'No ayah or topic with this name'}>
+          <Icon name="link" size={14} /> {l.text}
+        </button>
+      )) : <span className="hint">Link with [[2:255]] or [[Topic name]]</span>}
     </div>
   );
 }

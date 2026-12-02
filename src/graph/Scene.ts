@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ, type Simulation } from 'd3-force-3d';
+import type { LayoutMode, NodeKind } from '../types';
 
 // ---------------------------------------------------------------------------
 // GraphScene: a three.js 3D space for the map.
@@ -17,7 +18,9 @@ export type NodeState = 'normal' | 'faded' | 'hidden';
 
 export interface SceneNode {
   id: string;
-  kind: 'topic' | 'ayah';
+  kind: NodeKind;
+  /** Sort key for ordered layouts (surah / revelation order). */
+  order?: number;
   x: number;
   y: number;
   z: number;
@@ -41,6 +44,7 @@ export interface SceneEdge {
   to: string;
   label?: string;
   color: string;
+  dash: 'solid' | 'dashed' | 'dotted';
   state: NodeState;
   showLabel: boolean;
   selected?: boolean;
@@ -53,6 +57,7 @@ export interface SceneModel {
   edges: SceneEdge[];
   view: '3d' | '2d';
   reducedMotion: boolean;
+  layout: LayoutMode;
 }
 
 export interface SceneCallbacks {
@@ -84,7 +89,9 @@ interface EdgeGeom {
 }
 
 const BG = new THREE.Color('#0b1026');
-const RADIUS = { topic: 8.5, ayah: 5 };
+const RADIUS: Record<NodeKind, number> = { topic: 8.5, ayah: 5, question: 7, source: 6.5 };
+const LABEL_COLOR: Record<NodeKind, string> = { topic: '#f4d58d', ayah: '#e8ecf8', question: '#ffc7b5', source: '#cdd9f2' };
+const GLYPH: Partial<Record<NodeKind, string>> = { question: '?', source: '“' };
 const MIN_DIST = 30, MAX_DIST = 5000;
 const FOV = 55;
 
@@ -221,12 +228,13 @@ export class GraphScene {
       .alphaDecay(0.028)
       .velocityDecay(0.38)
       .force('link', forceLink([]).id((d: SimNode) => d.id)
-        .distance((l: { source: SimNode; target: SimNode }) => (l.source.data.kind === 'topic' || l.target.data.kind === 'topic' ? 80 : 58)))
-      .force('charge', forceManyBody().strength((n: SimNode) => (n.data.kind === 'topic' ? -320 : -110)).distanceMax(600))
+        .distance((l: { source: SimNode; target: SimNode }) => (l.source.data.kind !== 'ayah' || l.target.data.kind !== 'ayah' ? 80 : 58)))
+      .force('charge', forceManyBody().strength((n: SimNode) => (n.data.kind === 'topic' ? -320 : n.data.kind === 'ayah' ? -110 : -200)).distanceMax(600))
       .force('x', forceX(0).strength(0.012))
       .force('y', forceY(0).strength(0.012))
       .force('z', forceZ(0).strength(0.012))
-      .force('anchor', this.anchorForce());
+      .force('anchor', this.anchorForce())
+      .force('order', this.orderForce());
     this.sim.stop();
     this.sim.alpha(0);
 
@@ -242,6 +250,7 @@ export class GraphScene {
   setModel(m: SceneModel) {
     const prevMap = this.model?.mapId;
     const prevView = this.model?.view;
+    const prevLayout = this.model?.layout ?? 'free';
     this.reducedMotion = m.reducedMotion;
     const mapChanged = prevMap !== m.mapId;
     if (mapChanged) {
@@ -258,7 +267,7 @@ export class GraphScene {
     for (const d of m.nodes) {
       let s = this.byId.get(d.id);
       if (!s) {
-        s = { id: d.id, x: d.x, y: d.y, z: d.z, data: d, dataPos: { x: d.x, y: d.y, z: d.z }, sx: 0, sy: 0, depth: 1, sr: 0, visible: true };
+        s = { id: d.id, x: d.x, y: d.y, z: d.z, vx: 0, vy: 0, vz: 0, data: d, dataPos: { x: d.x, y: d.y, z: d.z }, sx: 0, sy: 0, depth: 1, sr: 0, visible: true };
         if (!isFinite(d.x) || !isFinite(d.y)) { missingPos = true; s.x = Math.random() * 50; s.y = Math.random() * 50; s.z = Math.random() * 50; }
         this.byId.set(d.id, s);
       } else {
@@ -270,7 +279,7 @@ export class GraphScene {
         s.dataPos = { x: d.x, y: d.y, z: d.z };
         s.data = d;
       }
-      if (d.pinned) { s.fx = s.x; s.fy = s.y; s.fz = s.z; } else if (this.gesture.node !== s) { s.fx = s.fy = s.fz = null; }
+      if (d.pinned && m.layout === 'free') { s.fx = s.x; s.fy = s.y; s.fz = s.z; } else if (this.gesture.node !== s) { s.fx = s.fy = s.fz = null; }
       next.push(s);
     }
     for (const id of oldIds) if (!m.nodes.some((n) => n.id === id)) this.byId.delete(id);
@@ -291,8 +300,24 @@ export class GraphScene {
       } else this.reheat(0.35);
     }
 
+    this.computeOrderTargets();
+    if (!mapChanged && prevLayout !== m.layout) {
+      if (m.layout === 'free') {
+        // Back to your own arrangement: restore saved positions.
+        for (const n of this.nodes) { n.x = n.dataPos.x; n.y = n.dataPos.y; n.z = n.dataPos.z; n.vx = n.vy = n.vz = 0; }
+        this.sim.alpha(0);
+        this.layoutRunning = false;
+        this.fit(false);
+      } else {
+        this.reheat(1);
+        this.fitOnSettle = true;
+      }
+    } else if (m.layout !== 'free' && topologyChanged) this.reheat(0.6);
+
     if (prevView !== m.view) {
       this.sim.numDimensions(m.view === '2d' ? 2 : 3);
+      // 2D ticks leave the depth speed untouched; make sure it's a number.
+      for (const n of this.nodes) { if (!Number.isFinite(n.vz)) n.vz = 0; if (!Number.isFinite(n.z)) n.z = 0; }
       if (m.view === '2d') { this.goal = { ...this.cam, yaw: 0, pitch: 0 }; }
       else if (prevView) { this.goal = { ...this.cam, yaw: 0.5, pitch: 0.25 }; }
       if (prevView) this.reheat(0.5);
@@ -425,6 +450,33 @@ export class GraphScene {
     return f;
   }
 
+  /** Ordered layouts: pull ayahs to evenly spaced x positions by their order. */
+  private orderTargets = new Map<string, number>();
+  private orderForce() {
+    let nodes: SimNode[] = [];
+    const f = (alpha: number) => {
+      if (!this.orderTargets.size) return;
+      const k = 0.5 * alpha;
+      for (const n of nodes) {
+        const t = this.orderTargets.get(n.id);
+        if (t === undefined) continue;
+        n.vx! += (t - n.x) * k;
+        if (n.vz !== undefined) n.vz += (0 - n.z) * k * 0.5;
+      }
+    };
+    f.initialize = (ns: SimNode[]) => { nodes = ns; };
+    return f;
+  }
+
+  private computeOrderTargets() {
+    this.orderTargets.clear();
+    if (!this.model || this.model.layout === 'free') return;
+    const ayahs = this.nodes.filter((n) => n.data.order !== undefined && n.data.state !== 'hidden')
+      .sort((a, b) => a.data.order! - b.data.order!);
+    const gap = 46;
+    ayahs.forEach((n, i) => this.orderTargets.set(n.id, (i - (ayahs.length - 1) / 2) * gap));
+  }
+
   private reheat(a: number) {
     this.sim.alpha(Math.max(this.sim.alpha(), a));
     this.layoutRunning = true;
@@ -443,6 +495,8 @@ export class GraphScene {
     this.layoutRunning = false;
     if (this.fitOnSettle) { this.fitOnSettle = false; this.fit(false); }
     if (!this.model) return;
+    // Ordered layouts are temporary: they never overwrite your positions.
+    if (this.model.layout !== 'free') return;
     const pos = new Map<string, { x: number; y: number; z: number }>();
     for (const n of this.nodes) {
       pos.set(n.id, { x: n.x, y: n.y, z: n.z });
@@ -619,7 +673,7 @@ export class GraphScene {
     L.clearRect(0, 0, w, h);
     for (const n of this.nodes) {
       if (!n.visible || n.data.state === 'faded') continue;
-      const g = n.sr * (n.data.kind === 'topic' ? 5 : 4.2);
+      const g = n.sr * (n.data.kind !== 'ayah' ? 5 : 4.2);
       L.globalAlpha = depthAlpha(n.depth) * (n.data.selected || n.data.highlighted ? 1 : 0.75);
       L.drawImage(glowImage(n.data.color), n.sx - g / 2, n.sy - g / 2, g, g);
     }
@@ -665,10 +719,12 @@ export class GraphScene {
     L.strokeStyle = hexToRgba(color, alpha);
     L.lineWidth = width;
     L.lineCap = 'round';
+    L.setLineDash(e.dash === 'dashed' ? [width * 4, width * 3] : e.dash === 'dotted' ? [0.1, width * 2.6] : []);
     L.beginPath();
     L.moveTo(S[0], S[1]);
     L.quadraticCurveTo(C[0], C[1], E[0], E[1]);
     L.stroke();
+    L.setLineDash([]);
 
     // arrowhead, oriented along the tangent at the end
     const tx = E[0] - C[0], ty = E[1] - C[1];
@@ -701,8 +757,8 @@ export class GraphScene {
 
     // Priority: selected / highlighted / topics first, then nearest.
     const order = this.nodes.filter((n) => n.visible).sort((a, b) => {
-      const pa = (a.data.selected ? 4 : 0) + (a.data.highlighted ? 2 : 0) + (a.data.kind === 'topic' ? 1 : 0);
-      const pb = (b.data.selected ? 4 : 0) + (b.data.highlighted ? 2 : 0) + (b.data.kind === 'topic' ? 1 : 0);
+      const pa = (a.data.selected ? 4 : 0) + (a.data.highlighted ? 2 : 0) + (a.data.kind !== 'ayah' ? 1 : 0);
+      const pb = (b.data.selected ? 4 : 0) + (b.data.highlighted ? 2 : 0) + (b.data.kind !== 'ayah' ? 1 : 0);
       return pb - pa || a.depth - b.depth;
     });
 
@@ -731,7 +787,15 @@ export class GraphScene {
       }
 
       // label
-      const isTopic = d.kind === 'topic';
+      const isTopic = d.kind !== 'ayah';
+      const glyph = GLYPH[d.kind];
+      if (glyph && n.sr > 5) {
+        T.font = `800 ${Math.round(n.sr * 1.25)}px Georgia, serif`;
+        T.textBaseline = 'middle';
+        T.fillStyle = 'rgba(12,16,36,0.85)';
+        T.fillText(glyph, n.sx, n.sy + n.sr * 0.08);
+        T.textBaseline = 'top';
+      }
       const fs = Math.round((isTopic ? 14 : 12) * s);
       T.font = `${isTopic ? 700 : 600} ${fs}px Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Bengali", sans-serif`;
       const text = d.label;
@@ -746,7 +810,7 @@ export class GraphScene {
         T.strokeStyle = 'rgba(8,12,30,0.85)';
         T.lineJoin = 'round';
         T.strokeText(text, n.sx, ly);
-        T.fillStyle = isTopic ? '#f4d58d' : '#e8ecf8';
+        T.fillStyle = LABEL_COLOR[d.kind];
         T.fillText(text, n.sx, ly);
         if (d.sublabel && (d.selected || s > 1.05)) {
           const fs2 = Math.round(10.5 * s);
@@ -1028,7 +1092,7 @@ export class GraphScene {
     this.autoRotate = this.autoRotateWasOn;
     this.gesture.kind = 'none';
     this.gesture.node = null;
-    if (n && commit) {
+    if (n && commit && this.model?.layout === 'free') {
       n.dataPos = { x: n.x, y: n.y, z: n.z };
       this.cb.onNodeDragEnd(n.id, { x: n.x, y: n.y, z: n.z });
     }
