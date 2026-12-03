@@ -4,6 +4,7 @@ import { getVerse } from '../quran/data';
 import { foldKeepLength } from '../quran/search';
 import { timeAgo } from '../util';
 import { Icon } from './Icon';
+import { eventById } from '../seerah/seerah';
 
 export function NotesPanel() {
   const notes = useStore((s) => s.notes);
@@ -21,6 +22,11 @@ export function NotesPanel() {
         const v = quran ? getVerse(quran, k, lang) : null;
         title = k;
         sub = v ? v.chapter.name : '';
+      } else if (n.key.startsWith('seerah:')) {
+        kind = 'topic';
+        const ev = eventById(n.key.slice(7));
+        title = ev?.event.title ?? 'Seerah event';
+        sub = ev ? `Seerah · ${ev.era.name}` : 'Seerah';
       } else {
         kind = 'topic';
         title = topics[n.key.slice(6)]?.name ?? 'Topic';

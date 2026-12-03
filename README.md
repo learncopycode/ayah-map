@@ -87,6 +87,14 @@ pinch), and also works on desktop. Nothing is generated for you unless you ask.
   - A source holds a citation and an optional link.
 - **Coverage:** a grid of the 114 surahs (in mushaf or revelation order), shaded by how much of each is on your maps, plus counts and Meccan/Medinan totals.
 
+- **Seerah** (the boat button, top right): the Prophet’s ﷺ life as a sea chart of 11 islands (eras), from before the revelation to the Farewell Hajj.
+  - The chart is chronological. Each island shows dots for the events you have filled in, and how many of your ayahs fall in that era.
+  - Open an island to see its events in order. Each has a short summary, its occasion of revelation (shan-e-nuzul), and links to the ayahs, Ibn Kathir's tafsir and the hadith on sunnah.com.
+  - **Your ayahs from this era:** every ayah on any of your maps, or with a note, that belongs to the era is listed here. They are placed by revelation order, never by where you dragged them.
+  - **Write a note** on any event. Event notes appear in My Notes, and tapping one returns to its island.
+  - **Add to my map** puts the event on the current floor as a topic, with its ayahs linked to it ("revealed about"). That topic's panel has **Open in Seerah** to go back.
+  - Eras use the traditional order of revelation (the same as the coverage grid), so placement is an estimate. Individual ayahs inside a surah may have come down at another time.
+
 
 ## Run it
 
@@ -162,13 +170,13 @@ Then, on your phone:
 ## Data model (ready for sync)
 
 ```ts
-Topic   { id, name, kind?: 'topic'|'question'|'source', reference?, url?, createdAt, updatedAt, deleted? }
+Topic   { id, name, kind?: 'topic'|'question'|'source', reference?, url?, seerah?: eventId, createdAt, updatedAt, deleted? }
 MapDoc  { id, owner, nodes[], edges[], updatedAt, deleted? }      // a floor
           // id: "root" | "inner:ayah:2:255" | "inner:topic:<id>" | "inner:question:<id>" …
 MapNode { id, kind: 'ayah'|'topic'|'question'|'source', ref, x, y, z, pinned, collapsed? }
           // ref: "2:255" or a Topic id
 Edge    { id, from, to, type?, label? }                           // type: a RelationType id
-Note    { key: "ayah:2:255" | "topic:<id>" | …, html, text, updatedAt, deleted? }
+Note    { key: "ayah:2:255" | "topic:<id>" | "seerah:<eventId>" | …, html, text, updatedAt, deleted? }
 Settings: mapStyle, relationTypes[], views[] (saved filters), filter, tafsir choice, …
 ```
 
@@ -190,6 +198,8 @@ src/quran/tafsir.ts       tafsir list, fetch + device cache
 src/links.ts              [[links]], backlinks, "appears in"
 src/graph/analysis.ts     reachability, topic colours, focus, collapse, paths
 src/graph/model.ts        app state → what the scene draws
+src/seerah/               Seerah eras, events and sources; chronological placement helpers
+src/components/SeerahView.tsx  the Seerah sea chart and island pages
 src/store.ts              state, undo/redo, nesting, notes (zustand)
 src/db/storage.ts         IndexedDB persistence
 src/components/           UI: bars, panels, search, notes, settings

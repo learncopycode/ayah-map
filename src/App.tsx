@@ -11,6 +11,7 @@ import { ViewsPanel } from './components/ViewsPanel';
 import { CoveragePanel } from './components/CoveragePanel';
 import { ReadingPanel } from './components/ReadingPanel';
 import { RootPanel } from './components/RootPanel';
+import { SeerahView } from './components/SeerahView';
 import type { LegendData } from './graph/model';
 import { ConfirmDialog, Sheet, Toast } from './components/ui';
 import { Icon } from './components/Icon';
@@ -24,6 +25,7 @@ export default function App() {
   const expanded = useStore((s) => s.panelExpanded);
   const closePanel = useStore((s) => s.closePanel);
   const building = useStore((s) => s.building);
+  const seerah = useStore((s) => !!s.seerah);
   const [legend, setLegend] = useState<LegendData>({ topics: [], types: [], topicsMissing: false });
   const onLegend = useCallback((l: typeof legend) => setLegend((prev) => (JSON.stringify(prev) === JSON.stringify(l) ? prev : l)), []);
 
@@ -85,13 +87,17 @@ export default function App() {
 
   return (
     <div className={`app ${panel !== 'none' ? 'has-panel' : ''}`}>
-      {building ? <BuildingView /> : <MapView onLegend={onLegend} />}
+      {seerah ? <SeerahView /> : building ? <BuildingView /> : <MapView onLegend={onLegend} />}
       <TopBar />
-      <Legend data={legend} />
-      <ModeBanner />
-      <EmptyHint />
-      <ViewControls />
-      {!building && <BottomBar />}
+      {!seerah && (
+        <>
+          <Legend data={legend} />
+          <ModeBanner />
+          <EmptyHint />
+          <ViewControls />
+          {!building && <BottomBar />}
+        </>
+      )}
       {panel !== 'none' && (
         <Sheet label={panelLabel} onClose={closePanel} expanded={expanded} onToggleExpand={() => useStore.setState({ panelExpanded: !expanded })}>
           <BackToSearch />

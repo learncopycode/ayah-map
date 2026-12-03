@@ -7,6 +7,7 @@ import { isValidKey, loadQuran, loadTranslation, type QuranData } from './quran/
 import { knowledgeSample } from './sample';
 import { adjacency, shortestPath } from './graph/analysis';
 import { buildExport, mergeRecords, parseExport } from './io';
+import { eraById, eventAyahs, eventById } from './seerah/seerah';
 
 export type Selection = { type: 'node'; id: string } | { type: 'edge'; id: string } | null;
 export type Panel = 'none' | 'details' | 'search' | 'notes' | 'menu' | 'views' | 'coverage' | 'reading' | 'root';
@@ -82,6 +83,8 @@ export interface State {
   pathHighlight: { nodes: string[]; edges: string[] } | null;
   /** Building view (map style "building") is open. */
   building: boolean;
+  /** Seerah section is open: the sea chart (era null) or one island (era id). */
+  seerah: { era: string | null } | null;
   /** Root being studied in the root panel. */
   studyRoot: string | null;
   /** What the reading view shows. */
@@ -119,6 +122,10 @@ export interface Actions {
   deleteView(id: string): void;
   setRelationTypes(types: RelationType[]): void;
   openBuilding(open: boolean): void;
+  /** Open the Seerah chart (era undefined/null), one island (era id), or close it (false). */
+  openSeerah(era?: string | null | false): void;
+  /** Put a Seerah event on the current floor as a topic, with its ayahs linked to it. */
+  addSeerahEvent(eventId: string): string | null;
   openRoot(root: string): void;
   openReading(r: State['reading']): void;
   goToMap(mapId: string, nodeEntity?: string): void;
@@ -225,6 +232,7 @@ export const useStore = create<Store>()((set, get) => {
     pathFrom: null,
     pathHighlight: null,
     building: false,
+    seerah: null,
     studyRoot: null,
     reading: null,
     autoRotate: false,
@@ -416,7 +424,54 @@ export const useStore = create<Store>()((set, get) => {
     },
 
     openBuilding(open) {
-      set({ building: open, panel: open ? 'none' : get().panel, ...resetModes });
+      set({ building: open, seerah: null, panel: open ? 'none' : get().panel, ...resetModes });
+    },
+
+    openSeerah(era) {
+      if (era === false) { set({ seerah: null }); return; }
+      const id = era && eraById(era) ? era : null;
+      set({ seerah: { era: id }, building: false, selection: null, ...resetModes });
+    },
+
+    addSeerahEvent(eventId) {
+      const found = eventById(eventId);
+      if (!found) return null;
+      const { event } = found;
+      const s = get();
+      // One topic per event, reused across maps.
+      let topic = Object.values(s.topics).find((t) => t.seerah === eventId && !t.deleted);
+      if (!topic) {
+        const t = now();
+        topic = { id: uid('t'), name: event.title.replace(/^"|"$/g, ''), seerah: eventId, createdAt: t, updatedAt: t };
+        set({ topics: { ...s.topics, [topic.id]: topic } });
+        queueSave('topics', topic);
+      }
+      const topicRef = topic.id;
+      const q = s.quran;
+      const keys = eventAyahs(event).filter((k) => !q || isValidKey(q, k));
+      const existing = get().nodeForEntity(`topic:${topicRef}`);
+      const topicNode = existing?.id ?? uid('n');
+      let added = 0;
+      mutate((m) => {
+        if (!existing) m.nodes.push({ id: topicNode, kind: 'topic', ref: topicRef, ...(m.nodes.length ? placeNear(m) : { x: 0, y: 0, z: 0 }), pinned: false });
+        for (const key of keys) {
+          let n = m.nodes.find((x) => x.kind === 'ayah' && x.ref === key);
+          if (!n) {
+            n = { id: uid('n'), kind: 'ayah', ref: key, ...placeNear(m, topicNode), pinned: false };
+            m.nodes.push(n);
+            added++;
+          }
+          const to = n.id;
+          if (!m.edges.some((e) => e.from === topicNode && e.to === to)) m.edges.push({ id: uid('e'), from: topicNode, to, label: 'revealed about' });
+        }
+      });
+      const msg = existing
+        ? (added ? `Added ${added} more ayah${added === 1 ? '' : 's'} to “${topic.name}”` : `“${topic.name}” is already on this map`)
+        : `Added “${topic.name}”${keys.length ? ` with ${keys.length} ayah${keys.length === 1 ? '' : 's'}` : ''} to this map`;
+      get().showToast(msg, {
+        label: 'Show', run: () => { set({ seerah: null }); get().select({ type: 'node', id: topicNode }, { focusCamera: true }); },
+      });
+      return topicNode;
     },
 
     openRoot(root) {
@@ -431,7 +486,7 @@ export const useStore = create<Store>()((set, get) => {
     goToMap(mapId, nodeEntity) {
       const s = get();
       if (!s.maps[mapId]) return;
-      set({ path: pathToMap(mapId), building: false, selection: null, viewing: null, panel: 'none', ...resetModes });
+      set({ path: pathToMap(mapId), building: false, seerah: null, selection: null, viewing: null, panel: 'none', ...resetModes });
       if (nodeEntity) {
         const n = get().currentMap().nodes.find((x) => entityKey(x) === nodeEntity);
         if (n) get().select({ type: 'node', id: n.id }, { focusCamera: true });
@@ -643,6 +698,13 @@ export const useStore = create<Store>()((set, get) => {
 
     jumpToEntity(entity) {
       const s = get();
+      if (entity.startsWith('seerah:')) {
+        const ev = eventById(entity.slice(7));
+        get().openSeerah(ev?.era.id ?? null);
+        set({ panel: 'none' });
+        return;
+      }
+      if (s.seerah) set({ seerah: null });
       // 1) on the current map?
       const here = get().nodeForEntity(entity);
       if (here) { get().select({ type: 'node', id: here.id }, { focusCamera: true }); return; }
@@ -762,7 +824,7 @@ export const useStore = create<Store>()((set, get) => {
     async resetAll() {
       await flush();
       await replaceAll({ topics: [], maps: [], notes: [] });
-      set({ topics: {}, maps: { root: emptyRoot() }, notes: {}, path: ['root'], selection: null, viewing: null, panel: 'none', undo: {}, redo: {}, building: false, ...resetModes });
+      set({ topics: {}, maps: { root: emptyRoot() }, notes: {}, path: ['root'], selection: null, viewing: null, panel: 'none', undo: {}, redo: {}, building: false, seerah: null, ...resetModes });
       get().setSettings({ ...DEFAULT_SETTINGS, lang: get().settings.lang, theme: get().settings.theme, onboarded: false });
     },
   };

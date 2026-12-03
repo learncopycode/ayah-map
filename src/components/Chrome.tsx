@@ -6,6 +6,7 @@ import { Icon } from './Icon';
 import { AddNamedDialog } from './AddNamedDialog';
 import { isFilterActive, type NamedKind } from '../types';
 import type { LegendData } from '../graph/model';
+import { eraById } from '../seerah/seerah';
 
 /** Display name of a floor (map). */
 export function useFloorName() {
@@ -23,6 +24,8 @@ export function useFloorName() {
 export function TopBar() {
   const path = useStore((s) => s.path);
   const building = useStore((s) => s.building);
+  const seerah = useStore((s) => s.seerah);
+  const openSeerah = useStore((s) => s.openSeerah);
   const goToDepth = useStore((s) => s.goToDepth);
   const openPanel = useStore((s) => s.openPanel);
   const openBuilding = useStore((s) => s.openBuilding);
@@ -37,13 +40,24 @@ export function TopBar() {
   useEffect(() => {
     const el = crumbs.current;
     if (el) el.scrollLeft = el.scrollWidth;
-  }, [path, building]);
+  }, [path, building, seerah]);
+  const seerahEra = eraById(seerah?.era);
 
   return (
     <header className="topbar">
       <nav aria-label="Breadcrumb" className="crumbs-wrap">
         <ol className="crumbs" ref={crumbs} data-testid="breadcrumb">
-          {building ? (
+          {seerah ? (
+            <>
+              <li><button type="button" className="crumb" onClick={() => openSeerah(false)}><Icon name="home" size={16} /> {nameOf(path[path.length - 1])}</button></li>
+              <li><span className="crumb-sep" aria-hidden="true">›</span>
+                {seerahEra
+                  ? <button type="button" className="crumb" onClick={() => openSeerah(null)}><Icon name="boat" size={16} /> Seerah</button>
+                  : <span className="crumb current" aria-current="page"><Icon name="boat" size={16} /> Seerah</span>}
+              </li>
+              {seerahEra && <li><span className="crumb-sep" aria-hidden="true">›</span><span className="crumb current" aria-current="page">{seerahEra.name}</span></li>}
+            </>
+          ) : building ? (
             <>
               <li><button type="button" className="crumb" onClick={() => openBuilding(false)}><Icon name="home" size={16} /> {nameOf(path[path.length - 1])}</button></li>
               <li><span className="crumb-sep" aria-hidden="true">›</span><span className="crumb current" aria-current="page"><Icon name="layers" size={16} /> Building</span></li>
@@ -63,8 +77,9 @@ export function TopBar() {
         </ol>
       </nav>
       <div className="topbar-actions">
-        {!building && <IconButton icon="undo" label="Undo" onClick={doUndo} disabled={!undo} testid="undo" />}
-        {!building && <IconButton icon="redo" label="Redo" onClick={doRedo} disabled={!redo} testid="redo" />}
+        {!building && !seerah && <IconButton icon="undo" label="Undo" onClick={doUndo} disabled={!undo} testid="undo" />}
+        {!building && !seerah && <IconButton icon="redo" label="Redo" onClick={doRedo} disabled={!redo} testid="redo" />}
+        <IconButton icon="boat" label={seerah ? 'Back to my map' : 'Seerah: the Prophet’s ﷺ life in order'} onClick={() => openSeerah(seerah ? false : null)} active={!!seerah} testid="open-seerah" />
         <IconButton icon="notes" label="My Notes" onClick={() => openPanel(panel === 'notes' ? 'none' : 'notes')} active={panel === 'notes'} testid="open-notes" />
         <IconButton icon="menu" label="Settings, coverage and backup" onClick={() => openPanel(panel === 'menu' ? 'none' : 'menu')} active={panel === 'menu'} testid="open-menu" />
       </div>

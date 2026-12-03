@@ -623,3 +623,69 @@ textarea.title-input { resize: vertical; line-height: 1.35; }
   .reading-note { background: #f4f4f4; }
 }
 .section h3.plain { text-transform: none; letter-spacing: 0; font-size: 1rem; color: var(--text); display: block; }
+
+/* ----------------------------------------------------------------- seerah */
+/* Sea chart of eras (islands) under the night sky; an island opens as a paper column with a timeline. */
+.seerah {
+  position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain;
+  background: radial-gradient(120% 80% at 50% 0%, #17305a 0%, var(--space-2) 60%, var(--space-3) 100%);
+  padding: calc(72px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  color: var(--glass-text);
+}
+@media (min-width: 900px) { .app.has-panel .seerah { right: 436px; } }
+.seerah-chart { max-width: 560px; margin: 0 auto; }
+.seerah-intro { text-align: center; padding: 8px 8px 0; }
+.seerah-intro h1 { margin: 0; font-size: 1.7rem; color: var(--gold-soft); letter-spacing: 0.02em; }
+.seerah-intro p { color: var(--glass-muted); margin: 6px auto 0; max-width: 46ch; line-height: 1.5; }
+.seerah-svg { display: block; width: 100%; height: auto; }
+.seerah-wave { fill: none; stroke: rgba(160, 190, 230, 0.16); stroke-width: 2.5; stroke-linecap: round; }
+.seerah-route { fill: none; stroke: var(--gold); stroke-width: 3; stroke-dasharray: 2 12; stroke-linecap: round; opacity: 0.55; }
+.seerah-isle { cursor: pointer; outline: none; }
+.seerah-shallows { fill: rgba(110, 170, 200, 0.16); }
+.seerah-shape { transition: transform 0.2s; transform-box: fill-box; transform-origin: center; }
+.seerah-isle:hover .seerah-shape, .seerah-isle:focus-visible .seerah-shape { transform: scale(1.05); }
+.seerah-isle:focus-visible .seerah-shallows { stroke: var(--gold); stroke-width: 3; }
+.seerah-shape .land { fill: #d9bf8c; stroke: #f3e6c4; stroke-width: 6; }
+.seerah-shape .land.oasis { fill: #aeb577; }
+.seerah-hills path { fill: #a8834a; opacity: 0.65; }
+.seerah-palms circle { fill: #4f7a3a; opacity: 0.75; }
+.seerah-num { fill: var(--space-1); stroke: var(--gold); stroke-width: 2; }
+.seerah-num-t { fill: var(--gold-soft); font-size: 17px; font-weight: 700; }
+.seerah-name { fill: var(--glass-text); font-size: 23px; font-weight: 600; }
+.seerah-years { fill: var(--glass-muted); font-size: 15px; letter-spacing: 0.05em; }
+.seerah-dot { fill: none; stroke: var(--glass-muted); stroke-width: 2; }
+.seerah-dot.on { fill: var(--gold); stroke: var(--gold); }
+.seerah-mine { fill: var(--gold-soft); font-size: 14px; }
+.seerah-foot { color: var(--glass-muted); font-size: 0.8rem; text-align: center; max-width: 52ch; margin: 0 auto; line-height: 1.5; }
+
+.seerah-island {
+  max-width: 760px; margin: 0 auto; background: var(--panel); color: var(--text);
+  border-radius: 18px; padding: 18px 18px 22px; box-shadow: var(--shadow);
+}
+.seerah-island h1 { margin: 2px 0 0; font-size: 1.6rem; line-height: 1.2; text-wrap: balance; }
+.seerah-eyebrow { margin: 0; font-size: 0.76rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+.seerah-lede { max-width: 66ch; line-height: 1.55; margin: 12px 0 0; }
+.seerah .chip { display: inline-flex; align-items: center; gap: 5px; color: var(--text); text-decoration: none; }
+.seerah .chip.on { color: var(--on-accent); }
+.seerah-lane { list-style: none; margin: 0; padding: 0 0 0 22px; position: relative; display: grid; gap: 14px; }
+.seerah-lane::before { content: ''; position: absolute; left: 8px; top: 10px; bottom: 10px; border-left: 2px dashed var(--border); }
+.seerah-event { position: relative; }
+.seerah-pin {
+  position: absolute; left: -22px; top: 16px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--panel); border: 2px solid var(--accent); display: grid; place-items: center; color: var(--on-accent);
+}
+.seerah-event.done .seerah-pin { background: var(--accent); }
+.seerah-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: grid; gap: 8px; min-width: 0; }
+.seerah-card p { margin: 0; line-height: 1.5; }
+.seerah-card h2 { margin: 0; font-size: 1.08rem; }
+.seerah-nuzul { border-left: 3px solid var(--accent); background: var(--accent-bg); padding: 8px 12px; border-radius: 0 8px 8px 0; line-height: 1.5; }
+.seerah-nuzul b { display: block; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.seerah-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.seerah-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.seerah-actions .btn.on { border-color: var(--accent); }
+.seerah-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; font-weight: 600; color: var(--accent-strong); }
+.seerah-mine-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.seerah-mine-list .chip { gap: 4px; }
+.seerah-nav { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 24px; }
+.seerah-nav .btn { display: inline-flex; align-items: center; gap: 4px; }
+.seerah-link .btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; }

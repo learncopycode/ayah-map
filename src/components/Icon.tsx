@@ -53,6 +53,7 @@ const P: Record<string, string> = {
   quote: 'M3 21c3 0 7-1 7-8V5H3v7h4c0 4-2 5-4 5v4ZM14 21c3 0 7-1 7-8V5h-7v7h4c0 4-2 5-4 5v4Z',
   root: 'M12 22V12M12 12C12 7 8 4 4 4c0 4 3 8 8 8ZM12 12c0-5 4-8 8-8 0 4-3 8-8 8Z',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  boat: 'M3 16h18l-2.5 4h-13L3 16ZM12 3v13M12 4l6 9h-6',
   print: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
 };
 

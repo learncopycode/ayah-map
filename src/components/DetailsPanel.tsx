@@ -7,6 +7,7 @@ import { KIND_LABEL, entityKey } from '../types';
 import { Icon } from './Icon';
 import { NoteEditor } from './NoteEditor';
 import { AppearsIn, TafsirSection, WordStudy } from './Study';
+import { eventById, seerahKey } from '../seerah/seerah';
 
 export const LABEL_SUGGESTIONS = ['begins with', 'a prayer for it', 'brings awe', 'raised in rank', 'same theme'];
 
@@ -150,6 +151,7 @@ function NamedView({ node }: { node: MapNode }) {
         </section>
       )}
       {kind === 'question' && <Evidence node={node} />}
+      {topic?.seerah && <SeerahLink eventId={topic.seerah} />}
       <NodeActions node={node} />
       <section className="section">
         <h3>My notes</h3>
@@ -162,6 +164,21 @@ function NamedView({ node }: { node: MapNode }) {
 }
 
 /** A question's evidence: arrows typed "supports" or "challenges", either direction. */
+/** A topic made from a Seerah event links back to its island and event note. */
+function SeerahLink({ eventId }: { eventId: string }) {
+  const found = eventById(eventId);
+  const hasNote = useStore((s) => !!s.notes[seerahKey(eventId)]?.text);
+  if (!found) return null;
+  return (
+    <section className="section seerah-link">
+      <p className="muted small">Seerah event · {found.era.name} · {found.event.when}</p>
+      <button type="button" className="btn small" onClick={() => { useStore.getState().closePanel(); useStore.getState().openSeerah(found.era.id); }} data-testid="open-in-seerah">
+        <Icon name="boat" size={18} /> Open in Seerah{hasNote ? ' (has your note)' : ''}
+      </button>
+    </section>
+  );
+}
+
 function Evidence({ node }: { node: MapNode }) {
   const map = useCurrentMap();
   const label = useNodeLabel();

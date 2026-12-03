@@ -28,6 +28,8 @@ export interface Topic extends SyncMeta {
   reference?: string;
   /** Sources: an optional web link. */
   url?: string;
+  /** Set when the topic was created from a Seerah event (its event id). */
+  seerah?: string;
 }
 
 export type NodeKind = 'ayah' | NamedKind;
